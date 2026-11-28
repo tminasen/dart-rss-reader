@@ -9,7 +9,6 @@ Future<void> waitForShutdown({
   required Future<void> Function() closeServer,
   required void Function() closeHttpClient,
   required Future<void> Function() stopScheduler,
-  required Future<void> Function() closeCrawler,
   required void Function() closeRepositories,
   void Function(Object error, StackTrace stackTrace)? onError,
 }) {
@@ -21,7 +20,6 @@ Future<void> waitForShutdown({
     await _runStep(closeServer, onError);
     await _runStep(closeHttpClient, onError);
     await _runStep(stopScheduler, onError);
-    await _runStep(closeCrawler, onError);
     await _runStep(closeRepositories, onError);
   }
 

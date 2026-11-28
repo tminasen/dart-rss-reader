@@ -105,7 +105,7 @@ jaspr serve --dart-define=API_BASE_URL=http://localhost:9000
 | `DATABASE_PATH` | `data/rss_reader.db` / `/data/rss_reader.db` | `REPOSITORY=sqlite` のときの DB ファイルパス |
 | `HOST` | `127.0.0.1` / `0.0.0.0` | 待ち受けホスト（空白不可） |
 | `PORT` | `8080` | 待ち受けポート番号（1〜65535） |
-| `ALLOWED_ORIGINS` | `http://localhost:8081` | CORS / WebSocket で許可するオリジン（カンマ区切り、http / https、パスやクエリ不可） |
+| `ALLOWED_ORIGINS` | `http://localhost:8081` | CORS で許可するオリジン（カンマ区切り、http / https、パスやクエリ不可） |
 
 ```sh
 FEED_URL=https://example.com/feed.xml CRAWL_INTERVAL_MINUTES=10 dart run bin/server.dart

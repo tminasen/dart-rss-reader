@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:jaspr/jaspr.dart';
 import 'package:jaspr_test/jaspr_test.dart';
@@ -53,30 +54,6 @@ final unreadItemC = ArticleItem(
   feedId: 'f-1',
   isRead: false,
   article: atomArticleA,
-);
-
-final newItem = ArticleItem(
-  id: 'n-1',
-  feedId: 'f-1',
-  isRead: false,
-  article: RssArticle(
-    title: '新着記事のタイトル',
-    link: 'https://tminasen.dev/blog/new',
-    pubDate: DateTime(2026, 11, 15),
-    enclosure: null,
-  ),
-);
-
-final newItem2 = ArticleItem(
-  id: 'n-2',
-  feedId: 'f-1',
-  isRead: false,
-  article: RssArticle(
-    title: '新着記事その2',
-    link: 'https://tminasen.dev/blog/new2',
-    pubDate: DateTime(2026, 11, 16),
-    enclosure: null,
-  ),
 );
 
 /// 描画されている ArticleCard を表示順に返す。
@@ -599,350 +576,274 @@ void main() {
       },
     );
 
-    group('new articles', () {
-      Future<List<ArticleItem>> loadThree() async => [
-        unreadItemA,
-        readItemB,
-        unreadItemC,
-      ];
+    group('refetch', () {
+      final t0 = DateTime.utc(2026, 11, 28, 9);
+      const titleA = 'Angularを使ってボードゲームの得点計算ツールを作った話';
+      const titleB = 'styled-componentsからTailwindCSSに移行する際に困ったこと';
 
-      testComponents('should prepend received article as NEW card at the top', (
-        tester,
-      ) async {
-        // Given: 3件をロード済みで、新着ストリームを渡した ArticleListSection
-        final controller = StreamController<ArticleItem>.broadcast();
-        addTearDown(controller.close);
-        tester.pumpComponent(
+      late DateTime current;
+      late int calls;
+      late StreamController<void> visible;
+      late StreamController<void> refresh;
+
+      setUp(() {
+        current = t0;
+        calls = 0;
+        visible = StreamController<void>.broadcast();
+        refresh = StreamController<void>.broadcast();
+      });
+
+      tearDown(() {
+        visible.close();
+        refresh.close();
+      });
+
+      /// 1回目は [unreadItemA]、2回目以降は [unreadItemA, readItemB] を返す。
+      Future<List<ArticleItem>> loadArticles() async {
+        calls++;
+        return calls == 1 ? [unreadItemA] : [unreadItemA, readItemB];
+      }
+
+      ArticleListSection section(Future<List<ArticleItem>> Function() load) =>
           ArticleListSection(
-            loadArticles: loadThree,
+            loadArticles: load,
             updateArticleRead: unusedUpdate,
-            newArticles: controller.stream,
-          ),
-        );
-        await tester.pump();
-
-        // When: 新着を1件受信する
-        controller.add(newItem);
-        await tester.pump();
-
-        // Then: 先頭に NEW の newItem があり、以降は既存の記事で NEW ではない
-        final cards = renderedCards();
-        expect(cards.map((c) => c.item).toList(), [
-          newItem,
-          unreadItemA,
-          readItemB,
-          unreadItemC,
-        ]);
-        expect(cards.map((c) => c.isNew).toList(), [true, false, false, false]);
-      });
+            becameVisible: visible.stream,
+            refreshRequests: refresh.stream,
+            now: () => current,
+          );
 
       testComponents(
-        'should show banner with count when one article is received',
+        'should replace the list with the refetched one when the tab becomes visible after 5 minutes',
         (tester) async {
-          // Given: 3件をロード済みで、新着ストリームを渡した ArticleListSection
-          final controller = StreamController<ArticleItem>.broadcast();
-          addTearDown(controller.close);
-          tester.pumpComponent(
-            ArticleListSection(
-              loadArticles: loadThree,
-              updateArticleRead: unusedUpdate,
-              newArticles: controller.stream,
-            ),
-          );
+          // Given: T0 に初回の取得を終えた
+          tester.pumpComponent(section(loadArticles));
           await tester.pump();
 
-          // When: 新着を1件受信する
-          controller.add(newItem);
+          // When: 5分後にタブが表示に戻る
+          current = t0.add(const Duration(minutes: 5));
+          visible.add(null);
           await tester.pump();
 
-          // Then: バナーに「新着記事を1件受信しました」が表示される
-          expect(find.text('新着記事を1件受信しました'), findsOneComponent);
+          // Then: 取得し直し、新しい一覧に置き換わる
+          expect(calls, equals(2));
+          expect(find.text('すべて 2'), findsOneComponent);
+          expect(find.text(titleB), findsOneComponent);
         },
       );
 
       testComponents(
-        'should put the later article first and show banner count 2 when two are received',
+        'should not refetch when the tab becomes visible exactly 60 seconds after the last fetch',
         (tester) async {
-          // Given: 3件をロード済みで、新着ストリームを渡した ArticleListSection
-          final controller = StreamController<ArticleItem>.broadcast();
-          addTearDown(controller.close);
-          tester.pumpComponent(
-            ArticleListSection(
-              loadArticles: loadThree,
-              updateArticleRead: unusedUpdate,
-              newArticles: controller.stream,
-            ),
-          );
+          // Given: T0 に初回の取得を終えた
+          tester.pumpComponent(section(loadArticles));
           await tester.pump();
 
-          // When: 新着を2件、順に受信する
-          controller.add(newItem);
-          await tester.pump();
-          controller.add(newItem2);
+          // When: ちょうど60秒後にタブが表示に戻る
+          current = t0.add(const Duration(seconds: 60));
+          visible.add(null);
           await tester.pump();
 
-          // Then: 後から来た記事が先頭で、バナーは2件になる
-          expect(renderedCards().map((c) => c.item).toList(), [
-            newItem2,
-            newItem,
-            unreadItemA,
-            readItemB,
-            unreadItemC,
-          ]);
-          expect(find.text('新着記事を2件受信しました'), findsOneComponent);
+          // Then: 取得せず、一覧は変わらない
+          expect(calls, equals(1));
+          expect(find.text('すべて 1'), findsOneComponent);
         },
       );
 
       testComponents(
-        'should update FilterTabs counts when an article is received',
+        'should refetch when the tab becomes visible 60 seconds and 1 millisecond after the last fetch',
         (tester) async {
-          // Given: 3件（未読2件）をロード済みで、新着ストリームを渡した ArticleListSection
-          final controller = StreamController<ArticleItem>.broadcast();
-          addTearDown(controller.close);
-          tester.pumpComponent(
-            ArticleListSection(
-              loadArticles: loadThree,
-              updateArticleRead: unusedUpdate,
-              newArticles: controller.stream,
-            ),
-          );
+          // Given: T0 に初回の取得を終えた
+          tester.pumpComponent(section(loadArticles));
           await tester.pump();
 
-          // When: 未読の新着を1件受信する
-          controller.add(newItem);
+          // When: 60秒と1ミリ秒後にタブが表示に戻る
+          current = t0.add(const Duration(seconds: 60, milliseconds: 1));
+          visible.add(null);
           await tester.pump();
 
-          // Then: FilterTabs の件数が すべて 4 / 未読 3 になる
-          final tabs =
-              find.byType(FilterTabs).evaluate().single.component as FilterTabs;
-          expect(tabs.allCount, equals(4));
-          expect(tabs.unreadCount, equals(3));
+          // Then: 取得し直す
+          expect(calls, equals(2));
         },
       );
 
       testComponents(
-        'should not show banner or NEW cards when nothing is received',
+        'should count a refresh request as the last fetch when the tab becomes visible soon after',
         (tester) async {
-          // Given: 3件をロード済みで、新着ストリームを渡した ArticleListSection
-          final controller = StreamController<ArticleItem>.broadcast();
-          addTearDown(controller.close);
+          // Given: T0 に初回の取得を終え、100秒後の更新の要求で取得し直した
+          tester.pumpComponent(section(loadArticles));
+          await tester.pump();
+          current = t0.add(const Duration(seconds: 100));
+          refresh.add(null);
+          await tester.pump();
+          expect(calls, equals(2));
 
-          // When: 描画して読み込みを待つ（受信しない）
-          tester.pumpComponent(
-            ArticleListSection(
-              loadArticles: loadThree,
-              updateArticleRead: unusedUpdate,
-              newArticles: controller.stream,
-            ),
-          );
+          // When: 更新の30秒後（T0 + 130秒）にタブが表示に戻る
+          current = t0.add(const Duration(seconds: 130));
+          visible.add(null);
           await tester.pump();
 
-          // Then: バナーは表示されず、NEW のカードもない
-          expect(find.text('新着記事を0件受信しました'), findsNothing);
-          expect(renderedCards().where((c) => c.isNew), isEmpty);
+          // Then: 取得は増えない
+          expect(calls, equals(2));
         },
       );
 
       testComponents(
-        'should neither add nor count an article whose id is already listed',
+        'should count a failed fetch as the last fetch when the tab becomes visible soon after',
         (tester) async {
-          // Given: 3件をロード済みで、新着ストリームを渡した ArticleListSection
-          final controller = StreamController<ArticleItem>.broadcast();
-          addTearDown(controller.close);
-          tester.pumpComponent(
-            ArticleListSection(
-              loadArticles: loadThree,
-              updateArticleRead: unusedUpdate,
-              newArticles: controller.stream,
-            ),
-          );
-          await tester.pump();
-
-          // When: 一覧にある id の記事を受信する
-          controller.add(unreadItemA);
-          await tester.pump();
-
-          // Then: 一覧は3件のままで、NEW もバナーもない
-          expect(renderedCards().map((c) => c.item).toList(), [
-            unreadItemA,
-            readItemB,
-            unreadItemC,
-          ]);
-          expect(renderedCards().where((c) => c.isNew), isEmpty);
-          expect(find.text('新着記事を1件受信しました'), findsNothing);
-        },
-      );
-
-      testComponents(
-        'should prepend an article received during the initial load after it completes',
-        (tester) async {
-          // Given: 読み込みが未完了の ArticleListSection
-          final completer = Completer<List<ArticleItem>>();
-          final controller = StreamController<ArticleItem>.broadcast();
-          addTearDown(controller.close);
-          tester.pumpComponent(
-            ArticleListSection(
-              loadArticles: () => completer.future,
-              updateArticleRead: unusedUpdate,
-              newArticles: controller.stream,
-            ),
-          );
-
-          // When: 読み込み中に新着を受信し、その後で読み込みが完了する
-          controller.add(newItem);
-          await tester.pump();
-          completer.complete([unreadItemA]);
-          await tester.pump();
-
-          // Then: 新着が NEW として先頭に加わり、バナーは1件になる
-          final cards = renderedCards();
-          expect(cards.map((c) => c.item).toList(), [newItem, unreadItemA]);
-          expect(cards.first.isNew, isTrue);
-          expect(find.text('新着記事を1件受信しました'), findsOneComponent);
-        },
-      );
-
-      testComponents('should keep NEW on a card after it is marked as read', (
-        tester,
-      ) async {
-        // Given: 新着を1件受信済みの ArticleListSection
-        final controller = StreamController<ArticleItem>.broadcast();
-        addTearDown(controller.close);
-        Future<ArticleItem> updateRead(
-          String id, {
-          required bool isRead,
-        }) async {
-          return ArticleItem(
-            id: newItem.id,
-            feedId: newItem.feedId,
-            isRead: true,
-            article: newItem.article,
-          );
-        }
-
-        tester.pumpComponent(
-          ArticleListSection(
-            loadArticles: loadThree,
-            updateArticleRead: updateRead,
-            newArticles: controller.stream,
-          ),
-        );
-        await tester.pump();
-        controller.add(newItem);
-        await tester.pump();
-
-        // When: 先頭カードの「既読にする」を押す
-        await tester.click(toggleButtonForTitle('新着記事のタイトル'));
-        await tester.pump();
-
-        // Then: 先頭カードは既読になり、NEW のまま
-        final first = renderedCards().first;
-        expect(first.item.id, equals(newItem.id));
-        expect(first.item.isRead, isTrue);
-        expect(first.isNew, isTrue);
-      });
-
-      testComponents(
-        'should keep an article received while refetching after the refetch completes',
-        (tester) async {
-          // Given: 読み込み済みで、既読更新の失敗後に「再試行」で再取得中の ArticleListSection
-          final controller = StreamController<ArticleItem>.broadcast();
-          addTearDown(controller.close);
-          final refetch = Completer<List<ArticleItem>>();
-          var calls = 0;
-          Future<List<ArticleItem>> loadArticles() {
+          // Given: 1回目の取得が T0 に始まって失敗した
+          Future<List<ArticleItem>> failing() async {
             calls++;
-            return calls == 1 ? Future.value([unreadItemA]) : refetch.future;
-          }
-
-          Future<ArticleItem> failingUpdate(
-            String id, {
-            required bool isRead,
-          }) async {
             throw const ApiConnectionException('connection refused');
           }
 
-          tester.pumpComponent(
-            ArticleListSection(
-              loadArticles: loadArticles,
-              updateArticleRead: failingUpdate,
-              newArticles: controller.stream,
-            ),
-          );
-          await tester.pump();
-          await tester.click(
-            toggleButtonForTitle('Angularを使ってボードゲームの得点計算ツールを作った話'),
-          );
-          await tester.pump();
-          await tester.click(buttonWithText('再試行'));
-
-          // When: 再取得中に新着を受信し、古いスナップショットで再取得が完了する
-          controller.add(newItem);
-          await tester.pump();
-          refetch.complete([unreadItemA]);
+          tester.pumpComponent(section(failing));
           await tester.pump();
 
-          // Then: 新着は失われず、NEW として先頭に残る
-          final cards = renderedCards();
-          expect(cards.map((c) => c.item).toList(), [newItem, unreadItemA]);
-          expect(cards.first.isNew, isTrue);
-          expect(find.text('新着記事を1件受信しました'), findsOneComponent);
+          // When: 30秒後にタブが表示に戻る
+          current = t0.add(const Duration(seconds: 30));
+          visible.add(null);
+          await tester.pump();
+
+          // Then: 取得せず、エラーバナーは1件のまま
+          expect(calls, equals(1));
+          expect(find.text('記事を取得できませんでした。'), findsOneComponent);
         },
       );
 
       testComponents(
-        'should keep an article received while refetching when the refetch fails',
+        'should ignore the tab becoming visible while a fetch is in progress',
         (tester) async {
-          // Given: 読み込み済みで、既読更新の失敗後に「再試行」で再取得中の ArticleListSection
-          final controller = StreamController<ArticleItem>.broadcast();
-          addTearDown(controller.close);
-          final refetch = Completer<List<ArticleItem>>();
-          var calls = 0;
-          Future<List<ArticleItem>> loadArticles() {
+          // Given: 初回の取得が未完了
+          final pending = Completer<List<ArticleItem>>();
+          Future<List<ArticleItem>> pendingLoad() {
             calls++;
-            return calls == 1 ? Future.value([unreadItemA]) : refetch.future;
+            return pending.future;
           }
 
-          Future<ArticleItem> failingUpdate(
-            String id, {
-            required bool isRead,
-          }) async {
+          tester.pumpComponent(section(pendingLoad));
+          await tester.pump();
+
+          // When: 120秒後にタブが表示に戻る
+          current = t0.add(const Duration(seconds: 120));
+          visible.add(null);
+          await tester.pump();
+
+          // Then: 取得は増えない
+          expect(calls, equals(1));
+        },
+      );
+
+      testComponents(
+        'should refetch on a refresh request even within 60 seconds of the last fetch',
+        (tester) async {
+          // Given: T0 に初回の取得を終えた
+          tester.pumpComponent(section(loadArticles));
+          await tester.pump();
+
+          // When: 10秒後に更新の要求が届く
+          current = t0.add(const Duration(seconds: 10));
+          refresh.add(null);
+          await tester.pump();
+
+          // Then: 取得し直し、新しい一覧に置き換わる
+          expect(calls, equals(2));
+          expect(find.text('すべて 2'), findsOneComponent);
+          expect(find.text(titleB), findsOneComponent);
+        },
+      );
+
+      testComponents(
+        'should ignore a refresh request while a fetch is in progress',
+        (tester) async {
+          // Given: 初回の取得が未完了
+          final pending = Completer<List<ArticleItem>>();
+          Future<List<ArticleItem>> pendingLoad() {
+            calls++;
+            return pending.future;
+          }
+
+          tester.pumpComponent(section(pendingLoad));
+          await tester.pump();
+
+          // When: 更新の要求が届く
+          refresh.add(null);
+          await tester.pump();
+
+          // Then: 取得は増えない
+          expect(calls, equals(1));
+        },
+      );
+
+      testComponents(
+        'should keep the previous list and show the error banner when a refresh fails',
+        (tester) async {
+          // Given: 1回目は [unreadItemA]、2回目は失敗する
+          Future<List<ArticleItem>> loadThenFail() async {
+            calls++;
+            if (calls == 1) return [unreadItemA];
             throw const ApiConnectionException('connection refused');
           }
 
-          tester.pumpComponent(
-            ArticleListSection(
-              loadArticles: loadArticles,
-              updateArticleRead: failingUpdate,
-              newArticles: controller.stream,
-            ),
-          );
-          await tester.pump();
-          await tester.click(
-            toggleButtonForTitle('Angularを使ってボードゲームの得点計算ツールを作った話'),
-          );
-          await tester.pump();
-          await tester.click(buttonWithText('再試行'));
-
-          // When: 再取得中に新着を受信し、その後で再取得が失敗する
-          controller.add(newItem);
-          await tester.pump();
-          refetch.completeError(
-            const ApiConnectionException('connection refused'),
-          );
+          tester.pumpComponent(section(loadThenFail));
           await tester.pump();
 
-          // Then: 前回の一覧を残したまま、新着が NEW として先頭に加わる
-          final cards = renderedCards();
-          expect(cards.map((c) => c.item).toList(), [newItem, unreadItemA]);
-          expect(cards.first.isNew, isTrue);
-          expect(find.text('新着記事を1件受信しました'), findsOneComponent);
+          // When: 更新の要求が届く
+          refresh.add(null);
+          await tester.pump();
+
+          // Then: 前回の一覧を残したまま、エラーバナーが表示される
           expect(
             find.text('フィードを取得できませんでした。前回取得した記事を表示しています。'),
             findsOneComponent,
           );
+          expect(find.text(titleA), findsOneComponent);
         },
       );
+
+      for (var seed = 0; seed < 50; seed++) {
+        testComponents(
+          'should refetch on tab visibility only when more than 60 seconds have passed since the last fetch (seed $seed)',
+          (tester) async {
+            // Given: 乱数で決めた回数（1〜10）のタブ復帰と、各回の前に進める秒数（0〜150）
+            final random = Random(seed);
+            final notificationCount = 1 + random.nextInt(10);
+            final fetchTimes = <DateTime>[];
+            Future<List<ArticleItem>> recordingLoad() async {
+              fetchTimes.add(current);
+              return [unreadItemA];
+            }
+
+            tester.pumpComponent(section(recordingLoad));
+            await tester.pump();
+
+            // When: 時刻を進めてタブ復帰を通知することを繰り返す
+            for (var i = 0; i < notificationCount; i++) {
+              current = current.add(Duration(seconds: random.nextInt(151)));
+              final lastFetch = fetchTimes.last;
+              final countBefore = fetchTimes.length;
+              visible.add(null);
+              await tester.pump();
+
+              // Then: 60秒を超えて届いた通知では、取得がちょうど1回起きる
+              final shouldFetch =
+                  current.difference(lastFetch) > const Duration(seconds: 60);
+              expect(
+                fetchTimes.length - countBefore,
+                equals(shouldFetch ? 1 : 0),
+              );
+            }
+
+            // Then: 取得の開始時刻の間隔は常に60秒を超える
+            for (var i = 1; i < fetchTimes.length; i++) {
+              expect(
+                fetchTimes[i].difference(fetchTimes[i - 1]),
+                greaterThan(const Duration(seconds: 60)),
+              );
+            }
+          },
+        );
+      }
     });
   });
 }

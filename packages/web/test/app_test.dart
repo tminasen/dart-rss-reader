@@ -1,10 +1,8 @@
 import 'dart:async';
 
-import 'package:jaspr/jaspr.dart';
 import 'package:jaspr_test/jaspr_test.dart';
 import 'package:shared/shared.dart';
 import 'package:web_app/app.dart';
-import 'package:web_app/src/realtime/connection_status.dart';
 
 final feedSummaryA = FeedSummary(
   title: 'tminasen.dev',
@@ -31,14 +29,14 @@ final unreadItemA = ArticleItem(
   article: rssArticleA,
 );
 
-final newItem = ArticleItem(
-  id: 'n-1',
+final readItemB = ArticleItem(
+  id: 'a-2',
   feedId: 'f-1',
-  isRead: false,
+  isRead: true,
   article: RssArticle(
-    title: '新着記事のタイトル',
-    link: 'https://tminasen.dev/blog/new',
-    pubDate: DateTime(2026, 11, 15),
+    title: 'styled-componentsからTailwindCSSに移行する際に困ったこと',
+    link: 'https://tminasen.dev/blog/2',
+    pubDate: DateTime(2025, 4, 14),
     enclosure: null,
   ),
 );
@@ -83,54 +81,34 @@ void main() {
       },
     );
 
-    testComponents('should reflect connection status changes in Header', (
-      tester,
-    ) async {
-      // Given: 未接続の ValueNotifier を渡した App
-      final status = ValueNotifier(ConnectionStatus.reconnecting);
-      tester.pumpComponent(
-        App(
-          loadFeeds: loadFeeds,
-          loadArticles: loadArticles,
-          updateArticleRead: dummyUpdate,
-          connectionStatus: status,
-        ),
-      );
-      await tester.pump();
-      expect(find.text('再接続中…'), findsOneComponent);
-
-      // When: 接続済みに変える
-      status.value = ConnectionStatus.connected;
-      await tester.pump();
-
-      // Then: Header が「リアルタイム接続中」になる
-      expect(find.text('リアルタイム接続中'), findsOneComponent);
-      expect(find.text('再接続中…'), findsNothing);
-    });
-
     testComponents(
-      'should deliver the new articles stream to the article list',
+      'should refetch the article list when the refresh button in Header is clicked',
       (tester) async {
-        // Given: 新着ストリームを渡した App
-        final controller = StreamController<ArticleItem>.broadcast();
-        addTearDown(controller.close);
+        // Given: 取得回数を数える loadArticles で App を描画し、初回の取得を終える
+        var calls = 0;
+        Future<List<ArticleItem>> countingLoadArticles() async {
+          calls++;
+          return calls == 1 ? [unreadItemA] : [unreadItemA, readItemB];
+        }
+
         tester.pumpComponent(
           App(
             loadFeeds: loadFeeds,
-            loadArticles: loadArticles,
+            loadArticles: countingLoadArticles,
             updateArticleRead: dummyUpdate,
-            newArticles: controller.stream,
           ),
         );
         await tester.pump();
 
-        // When: 新着を1件流す
-        controller.add(newItem);
+        // When: 「更新」ボタンを押す
+        await tester.click(
+          find.ancestor(of: find.text('更新'), matching: find.tag('button')),
+        );
         await tester.pump();
 
-        // Then: 記事タイトルとバナーが描画される
-        expect(find.text('新着記事のタイトル'), findsOneComponent);
-        expect(find.text('新着記事を1件受信しました'), findsOneComponent);
+        // Then: 記事一覧が取り直され、件数が更新される
+        expect(calls, equals(2));
+        expect(find.text('すべて 2'), findsOneComponent);
       },
     );
   });

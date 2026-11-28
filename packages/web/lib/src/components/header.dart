@@ -1,18 +1,16 @@
 import 'package:jaspr/dom.dart';
 import 'package:jaspr/jaspr.dart';
 
-import '../realtime/connection_status.dart';
 import '../theme.dart';
 
 class Header extends StatelessComponent {
-  const Header({this.connectionStatus, super.key});
+  const Header({required this.onRefresh, super.key});
 
-  /// リアルタイム接続の状態。null の場合は状態を表示しない。
-  final ConnectionStatus? connectionStatus;
+  /// 「更新」ボタンが押されたときに呼ばれる。
+  final VoidCallback onRefresh;
 
   @override
   Component build(BuildContext context) {
-    final status = connectionStatus;
     return header(
       styles: const Styles(
         display: Display.flex,
@@ -37,44 +35,26 @@ class Header extends StatelessComponent {
           ),
           [Component.text('Dart RSS Reader')],
         ),
-        if (status != null) _ConnectionIndicator(status: status),
-      ],
-    );
-  }
-}
-
-class _ConnectionIndicator extends StatelessComponent {
-  const _ConnectionIndicator({required this.status});
-
-  final ConnectionStatus status;
-
-  @override
-  Component build(BuildContext context) {
-    final isConnected = status == ConnectionStatus.connected;
-    return div(
-      styles: const Styles(
-        display: Display.flex,
-        alignItems: AlignItems.center,
-        gap: Gap.all(Unit.pixels(8)),
-      ),
-      [
-        div(
-          styles: Styles(
-            width: const Unit.pixels(8),
-            height: const Unit.pixels(8),
-            radius: const BorderRadius.circular(Unit.pixels(999)),
-            backgroundColor: isConnected ? bgGreen : bgYellow,
-          ),
-          [],
-        ),
-        span(
+        button(
+          type: ButtonType.button,
+          onClick: onRefresh,
           styles: const Styles(
-            fontSize: Unit.pixels(12),
+            backgroundColor: bgWhite,
+            border: Border.all(color: borderBlack, width: Unit.pixels(1)),
+            radius: BorderRadius.circular(Unit.pixels(6)),
+            padding: Padding.symmetric(
+              vertical: Unit.pixels(8),
+              horizontal: Unit.pixels(14),
+            ),
+            fontSize: Unit.pixels(13),
             fontWeight: FontWeight.w500,
             color: textBlack,
             lineHeight: lineHeightBase,
+            whiteSpace: WhiteSpace.noWrap,
+            cursor: Cursor.pointer,
+            fontFamily: notoSansJp,
           ),
-          [Component.text(isConnected ? 'リアルタイム接続中' : '再接続中…')],
+          [Component.text('更新')],
         ),
       ],
     );

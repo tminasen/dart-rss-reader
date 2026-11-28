@@ -102,7 +102,6 @@ void main() {
       // Given: feedUrlA が2件の記事を返す
       responses[feedUrlA] = rssOk(['post-1', 'post-2']);
       final crawler = newCrawler([feedUrlA]);
-      addTearDown(crawler.close);
 
       // When: 巡回する
       await crawler.crawl();
@@ -117,7 +116,6 @@ void main() {
         // Given: feedUrlA が記事を返す
         responses[feedUrlA] = rssOk(['post-1', 'post-2']);
         final crawler = newCrawler([feedUrlA]);
-        addTearDown(crawler.close);
 
         // When: 巡回する
         await crawler.crawl();
@@ -129,29 +127,12 @@ void main() {
       },
     );
 
-    test('should emit saved articles to newArticles when crawled', () async {
-      // Given: 新着を購読済みのクローラー
-      responses[feedUrlA] = rssOk(['post-1', 'post-2']);
-      final crawler = newCrawler([feedUrlA]);
-      addTearDown(crawler.close);
-      final emitted = <String>[];
-      crawler.newArticles.listen((a) => emitted.addAll(guidsOf([a])));
-
-      // When: 巡回する
-      await crawler.crawl();
-      await pumpEventQueue();
-
-      // Then: 保存した記事が順に流れる
-      expect(emitted, ['post-1', 'post-2']);
-    });
-
     test(
       'should not save duplicates when crawled twice with the same feed',
       () async {
         // Given: 同じ内容を返すフィード
         responses[feedUrlA] = rssOk(['post-1', 'post-2']);
         final crawler = newCrawler([feedUrlA]);
-        addTearDown(crawler.close);
 
         // When: 2回巡回する
         await crawler.crawl();
@@ -163,29 +144,24 @@ void main() {
     );
 
     test(
-      'should save and emit only new articles when the feed gains an article',
+      'should save only new articles when the feed gains an article',
       () async {
         // Given: 1回目の巡回済みで、2回目は記事が1件増える
         responses[feedUrlA] = rssOk(['post-1', 'post-2']);
         final crawler = newCrawler([feedUrlA]);
-        addTearDown(crawler.close);
         await crawler.crawl();
-        final emitted = <String>[];
-        crawler.newArticles.listen((a) => emitted.addAll(guidsOf([a])));
         responses[feedUrlA] = rssOk(['post-1', 'post-2', 'post-3']);
 
         // When: 2回目の巡回をする
         await crawler.crawl();
-        await pumpEventQueue();
 
-        // Then: 増えた1件だけが流れ、保存は3件になる
-        expect(emitted, ['post-3']);
+        // Then: 保存は3件になる
         expect(await articles.find(feedId: '1'), hasLength(3));
       },
     );
 
     for (var seed = 0; seed < 100; seed++) {
-      test('should save and emit each article exactly once '
+      test('should save each article exactly once '
           'when crawled with random feeds (seed $seed)', () async {
         // Given: 乱数で決めた巡回列（回数1〜5、各回は post-1〜post-20 の部分集合）
         final random = Random(seed);
@@ -198,24 +174,18 @@ void main() {
             ],
         ];
         final crawler = newCrawler([feedUrlA]);
-        addTearDown(crawler.close);
-        final emitted = <String>[];
-        crawler.newArticles.listen((a) => emitted.addAll(guidsOf([a])));
 
         // When: 順に巡回する
         for (final guids in rounds) {
           responses[feedUrlA] = rssOk(guids);
           await crawler.crawl();
         }
-        await pumpEventQueue();
 
-        // Then: 保存・通知とも、和集合の各記事が1回だけ
+        // Then: 和集合の各記事が1回だけ保存される
         final union = {for (final r in rounds) ...r};
         final saved = guidsOf(await articles.find(feedId: '1'));
         expect(saved.toSet(), equals(union));
         expect(saved, hasLength(union.length));
-        expect(emitted.toSet(), equals(saved.toSet()));
-        expect(emitted, hasLength(emitted.toSet().length));
       });
     }
 
@@ -227,7 +197,6 @@ void main() {
         responses[feedUrlA] = rssOk(['post-1', 'post-2']);
         responses[feedUrlB] = rssOk(['b-1']);
         final crawler = newCrawler([feedUrlA, feedUrlB]);
-        addTearDown(crawler.close);
 
         // When: 巡回する
         await crawler.crawl();
@@ -246,7 +215,6 @@ void main() {
         responses[feedUrlA] = http.Response('', 500);
         responses[feedUrlB] = rssOk(['b-1']);
         final crawler = newCrawler([feedUrlA, feedUrlB]);
-        addTearDown(crawler.close);
 
         // When: 巡回する
         await crawler.crawl();
@@ -267,7 +235,6 @@ void main() {
         responses[feedUrlA] = http.Response('not xml', 200);
         responses[feedUrlB] = rssOk(['b-1']);
         final crawler = newCrawler([feedUrlA, feedUrlB]);
-        addTearDown(crawler.close);
 
         // When: 巡回する
         await crawler.crawl();
@@ -289,7 +256,6 @@ void main() {
         responses[feedUrlA] = rssOk(['post-1']);
         responses[feedUrlOld] = rssOk(['old-1']);
         final crawler = newCrawler([feedUrlA]);
-        addTearDown(crawler.close);
 
         // When: 巡回する
         await crawler.crawl();
@@ -306,24 +272,19 @@ void main() {
         // Given: 304 を返すフィード
         responses[feedUrlA] = http.Response('', 304);
         final crawler = newCrawler([feedUrlA]);
-        addTearDown(crawler.close);
-        final emitted = <String>[];
-        crawler.newArticles.listen((a) => emitted.addAll(guidsOf([a])));
 
         // When: 巡回する
         await crawler.crawl();
-        await pumpEventQueue();
 
-        // Then: 保存・記録・通知・エラーのいずれもない
+        // Then: 保存・記録・エラーのいずれもない
         expect(await articles.find(feedId: '1'), isEmpty);
         expect((await subscriptions.findById('1'))!.lastFetchedAt, isNull);
-        expect(emitted, isEmpty);
         expect(errors, isEmpty);
       },
     );
 
     test(
-      'should emit saved articles and report error when recording fetch fails',
+      'should save articles and report error when recording fetch fails',
       () async {
         // Given: updateFetched だけ失敗する購読リポジトリ
         final failing = FailingUpdateSubscriptionRepository(subscriptions);
@@ -336,16 +297,12 @@ void main() {
           now: () => now,
           onError: (url, error, _) => errors.add((url, error)),
         );
-        addTearDown(crawler.close);
-        final emitted = <String>[];
-        crawler.newArticles.listen((a) => emitted.addAll(guidsOf([a])));
 
         // When: 巡回する
         await crawler.crawl();
-        await pumpEventQueue();
 
-        // Then: 保存した記事は流れ、失敗が通知される
-        expect(emitted, ['post-1', 'post-2']);
+        // Then: 記事は保存され、失敗が通知される
+        expect(guidsOf(await articles.find(feedId: '1')), ['post-1', 'post-2']);
         expect(errors, hasLength(1));
         expect(errors.single.$1, equals(feedUrlA));
         expect(errors.single.$2, isA<StateError>());
@@ -356,7 +313,6 @@ void main() {
       // Given: feedUrlB は購読として未登録
       responses[feedUrlA] = rssOk(['post-1']);
       final crawler = newCrawler([feedUrlA, feedUrlB]);
-      addTearDown(crawler.close);
 
       // When: 巡回する
       await crawler.crawl();

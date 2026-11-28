@@ -37,7 +37,6 @@ Future<void> main() async {
     buildHandler(
       subscriptionRepository: repositories.subscriptions,
       articleRepository: repositories.articles,
-      newArticles: crawler.newArticles,
       allowedOrigins: serverConfig.allowedOrigins,
     ),
     serverConfig.host,
@@ -47,11 +46,10 @@ Future<void> main() async {
 
   await waitForShutdown(
     signals: _watchShutdownSignals(),
-    // Keep-Alive や WebSocket 接続で終了が詰まり、DB クローズに到達できない事態を防ぐ。
+    // Keep-Alive 接続で終了が詰まり、DB クローズに到達できない事態を防ぐ。
     closeServer: () => server.close(force: true),
     closeHttpClient: httpClient.close,
     stopScheduler: scheduler.stop,
-    closeCrawler: crawler.close,
     closeRepositories: repositories.close,
     onError: (error, _) => stderr.writeln('shutdown failed: $error'),
   );
