@@ -60,6 +60,51 @@ void main() {
       expect(response.statusCode, equals(404));
     });
 
+    test('should return 404 when GET /ws is requested', () async {
+      // Given: ログを抑止したハンドラ
+      final handler = buildHandler(
+        subscriptionRepository: InMemorySubscriptionRepository(),
+        articleRepository: InMemoryArticleRepository(),
+        logger: noopLogger,
+      );
+
+      // When: GET /ws を処理する
+      final response = await handler(
+        Request('GET', Uri.parse('http://localhost/ws')),
+      );
+
+      // Then: ステータスコードが 404 になる
+      expect(response.statusCode, equals(404));
+    });
+
+    test(
+      'should return 404 when GET /ws is requested with upgrade headers',
+      () async {
+        // Given: ログを抑止したハンドラ
+        final handler = buildHandler(
+          subscriptionRepository: InMemorySubscriptionRepository(),
+          articleRepository: InMemoryArticleRepository(),
+          logger: noopLogger,
+        );
+
+        // When: WebSocket のアップグレードヘッダー付きで GET /ws を処理する
+        final response = await handler(
+          Request(
+            'GET',
+            Uri.parse('http://localhost/ws'),
+            headers: {
+              'Connection': 'Upgrade',
+              'Upgrade': 'websocket',
+              'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+            },
+          ),
+        );
+
+        // Then: ステータスコードが 404 になる
+        expect(response.statusCode, equals(404));
+      },
+    );
+
     test('should log one non-error entry when a request is handled', () async {
       // Given: ログを記録するロガーを注入したハンドラ
       final logs = <(String, bool)>[];

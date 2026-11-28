@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:jaspr/dom.dart';
 import 'package:jaspr/jaspr.dart';
 import 'package:shared/shared.dart';
@@ -5,16 +7,14 @@ import 'package:shared/shared.dart';
 import 'src/components/article_list_section.dart';
 import 'src/components/feed_info_section.dart';
 import 'src/components/header.dart';
-import 'src/realtime/connection_status.dart';
 import 'src/theme.dart';
 
-class App extends StatelessComponent {
+class App extends StatefulComponent {
   const App({
     required this.loadFeeds,
     required this.loadArticles,
     required this.updateArticleRead,
-    this.newArticles,
-    this.connectionStatus,
+    this.becameVisible,
     super.key,
   });
 
@@ -22,25 +22,33 @@ class App extends StatelessComponent {
   final Future<List<ArticleItem>> Function() loadArticles;
   final Future<ArticleItem> Function(String id, {required bool isRead})
   updateArticleRead;
-  final Stream<ArticleItem>? newArticles;
-  final ValueListenable<ConnectionStatus>? connectionStatus;
+
+  /// タブが表示に戻ったことの通知。省略時はタブ復帰では取得し直さない。
+  final Stream<void>? becameVisible;
+
+  @override
+  State<App> createState() => _AppState();
+}
+
+class _AppState extends State<App> {
+  /// ヘッダーの「更新」ボタンの押下を記事一覧へ伝える。
+  final _refreshRequests = StreamController<void>.broadcast();
+
+  @override
+  void dispose() {
+    _refreshRequests.close();
+    super.dispose();
+  }
 
   @override
   Component build(BuildContext context) {
-    final connectionStatus = this.connectionStatus;
     return div(
       styles: const Styles(
         minHeight: Unit.vh(100),
         backgroundColor: bgLightGray,
       ),
       [
-        if (connectionStatus == null)
-          const Header()
-        else
-          ValueListenableBuilder<ConnectionStatus>(
-            listenable: connectionStatus,
-            builder: (context, status) => Header(connectionStatus: status),
-          ),
+        Header(onRefresh: () => _refreshRequests.add(null)),
         main_(
           styles: const Styles(
             maxWidth: Unit.pixels(880),
@@ -51,11 +59,12 @@ class App extends StatelessComponent {
             gap: Gap.all(Unit.pixels(20)),
           ),
           [
-            FeedInfoSection(loadFeeds: loadFeeds),
+            FeedInfoSection(loadFeeds: component.loadFeeds),
             ArticleListSection(
-              loadArticles: loadArticles,
-              updateArticleRead: updateArticleRead,
-              newArticles: newArticles,
+              loadArticles: component.loadArticles,
+              updateArticleRead: component.updateArticleRead,
+              refreshRequests: _refreshRequests.stream,
+              becameVisible: component.becameVisible,
             ),
           ],
         ),

@@ -1,12 +1,9 @@
-import 'dart:async';
-
 import 'feed_client.dart';
 import 'repository/article_repository.dart';
-import 'repository/stored_article.dart';
 import 'repository/subscription.dart';
 import 'repository/subscription_repository.dart';
 
-/// 登録済みのフィードを取得して記事を保存し、新着を [newArticles] に流す。
+/// 登録済みのフィードを取得して記事を保存する。
 final class FeedCrawler {
   FeedCrawler({
     required SubscriptionRepository subscriptions,
@@ -29,10 +26,6 @@ final class FeedCrawler {
   final DateTime Function() _now;
   final void Function(String feedUrl, Object error, StackTrace stackTrace)?
   _onError;
-  final _newArticles = StreamController<StoredArticle>.broadcast();
-
-  /// 保存に成功した記事を保存順に流す。購読者がいなければ捨てられる。
-  Stream<StoredArticle> get newArticles => _newArticles.stream;
 
   /// 設定のURLのうち購読済みのフィードを1回ずつ取得して保存する。
   /// 1フィードの失敗は `onError` に渡し、残りのフィードの巡回を続ける。
@@ -51,15 +44,11 @@ final class FeedCrawler {
   Future<void> _crawlOne(Subscription subscription) async {
     final result = await _client.fetch(Uri.parse(subscription.feedUrl));
     if (result is! FeedUpdated) return;
-    final saved = await _articles.addAll(subscription.id, result.articles);
-    // 記録に失敗しても、保存済みの記事は次回以降の巡回で新着に戻らないため先に流す。
-    saved.forEach(_newArticles.add);
+    await _articles.addAll(subscription.id, result.articles);
     await _subscriptions.updateFetched(
       subscription.id,
       feed: result.feed,
       fetchedAt: _now(),
     );
   }
-
-  Future<void> close() => _newArticles.close();
 }

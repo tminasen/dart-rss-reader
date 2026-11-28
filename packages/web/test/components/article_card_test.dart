@@ -249,25 +249,9 @@ void main() {
     );
 
     testComponents(
-      'should render NEW badge and light yellow background when isNew is true',
+      'should not render NEW badge and keep white background when built',
       (tester) async {
-        // Given: isNew: true の ArticleCard
-
-        // When: 描画する
-        tester.pumpComponent(
-          ArticleCard(item: newItem, onToggleRead: () {}, isNew: true),
-        );
-
-        // Then: NEW バッジが1件で、article の背景が薄黄（#F5D67A）
-        expect(find.text('NEW'), findsOneComponent);
-        expect(articleBackgroundColor(), equals('#F5D67A'));
-      },
-    );
-
-    testComponents(
-      'should not render NEW badge and keep white background when isNew is omitted',
-      (tester) async {
-        // Given: isNew を省略した ArticleCard
+        // Given: ArticleCard
 
         // When: 描画する
         tester.pumpComponent(ArticleCard(item: newItem, onToggleRead: () {}));
