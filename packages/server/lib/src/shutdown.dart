@@ -9,7 +9,7 @@ Future<void> waitForShutdown({
   required Future<void> Function() closeServer,
   required void Function() closeHttpClient,
   required Future<void> Function() stopScheduler,
-  required void Function() closeRepositories,
+  required Future<void> Function() closeRepositories,
   void Function(Object error, StackTrace stackTrace)? onError,
 }) {
   final completer = Completer<void>();

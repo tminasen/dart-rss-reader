@@ -22,7 +22,7 @@ void main() {
           closeServer: () async => events.add('server'),
           closeHttpClient: () => events.add('httpClient'),
           stopScheduler: () async => events.add('scheduler'),
-          closeRepositories: () => events.add('repositories'),
+          closeRepositories: () async => events.add('repositories'),
         );
         signalController.add(null);
         await future;
@@ -54,7 +54,7 @@ void main() {
           closeServer: () async => throw StateError('close failed'),
           closeHttpClient: () => events.add('httpClient'),
           stopScheduler: () async => events.add('scheduler'),
-          closeRepositories: () => events.add('repositories'),
+          closeRepositories: () async => events.add('repositories'),
           onError: (error, _) => errors.add(error),
         );
         signalController.add(null);
@@ -87,7 +87,7 @@ void main() {
           },
           closeHttpClient: () => events.add('httpClient'),
           stopScheduler: () async => events.add('scheduler'),
-          closeRepositories: () => events.add('repositories'),
+          closeRepositories: () async => events.add('repositories'),
         );
 
         // When: シグナルを2回連続で送り、その後 gate を完了する
@@ -102,6 +102,35 @@ void main() {
           events,
           equals(['server', 'httpClient', 'scheduler', 'repositories']),
         );
+      },
+    );
+
+    test(
+      'should wait for async closeRepositories to complete when signal arrives',
+      () async {
+        // Given: 完了まで1イベント待つ非同期の closeRepositories
+        final events = <String>[];
+        final signalController = StreamController<void>();
+        addTearDown(() {
+          signalController.close();
+        });
+
+        // When: waitForShutdown を開始してシグナルを1回送る
+        final future = waitForShutdown(
+          signals: signalController.stream,
+          closeServer: () async => events.add('server'),
+          closeHttpClient: () => events.add('httpClient'),
+          stopScheduler: () async => events.add('scheduler'),
+          closeRepositories: () async {
+            await Future<void>.delayed(Duration.zero);
+            events.add('repositories');
+          },
+        );
+        signalController.add(null);
+        await future;
+
+        // Then: 完了時点で repositories のクローズが終わっている
+        expect(events.last, equals('repositories'));
       },
     );
   });

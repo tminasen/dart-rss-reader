@@ -17,15 +17,11 @@ abstract interface class ArticleRepository {
 
   /// 記事を基準日時の新しい順に返す。
   ///
-  /// [feedId] を指定するとそのフィードの記事だけ、[unreadOnly] が true なら
-  /// 未読だけに絞り込む。[limit] が null なら全件。
-  /// [limit] が 1 未満、または [offset] が負なら [ArgumentError] を投げる。
-  Future<List<StoredArticle>> find({
-    String? feedId,
-    bool unreadOnly = false,
-    int? limit,
-    int offset = 0,
-  });
+  /// [limit] が null なら全件。[limit] が 1 未満なら [ArgumentError] を投げる。
+  Future<List<StoredArticle>> find({int? limit});
+
+  /// [feedId] のフィードの記事数を返す。既読も数える。記事がなければ 0。
+  Future<int> count(String feedId);
 
   /// [id] の記事の既読状態を [isRead] にする。
   /// 記事が存在しなければ [ArticleNotFoundException] を投げる。

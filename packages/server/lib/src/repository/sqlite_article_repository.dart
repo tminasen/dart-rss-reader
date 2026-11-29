@@ -69,25 +69,27 @@ final class SqliteArticleRepository implements ArticleRepository {
   }
 
   @override
-  Future<List<StoredArticle>> find({
-    String? feedId,
-    bool unreadOnly = false,
-    int? limit,
-    int offset = 0,
-  }) async {
+  Future<List<StoredArticle>> find({int? limit}) async {
     if (limit != null && limit < 1) {
       throw ArgumentError.value(limit, 'limit', 'must be at least 1');
     }
-    RangeError.checkNotNegative(offset, 'offset');
 
     final rows = _db.select(
       'SELECT * FROM articles '
-      'WHERE (?1 IS NULL OR feed_id = ?1) AND (?2 = 0 OR is_read = 0) '
       'ORDER BY base_date IS NULL, base_date DESC, id ASC '
-      'LIMIT ?3 OFFSET ?4',
-      [feedId, unreadOnly ? 1 : 0, limit ?? -1, offset],
+      'LIMIT ?',
+      [limit ?? -1],
     );
     return [for (final row in rows) _toStoredArticle(row)];
+  }
+
+  @override
+  Future<int> count(String feedId) async {
+    final rows = _db.select(
+      'SELECT COUNT(*) AS n FROM articles WHERE feed_id = ?',
+      [feedId],
+    );
+    return rows.first['n'] as int;
   }
 
   @override

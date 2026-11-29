@@ -1,4 +1,4 @@
-enum RepositoryKind { memory, sqlite }
+enum RepositoryKind { memory, sqlite, firestore }
 
 const defaultDatabasePath = 'data/rss_reader.db';
 
@@ -6,7 +6,7 @@ const defaultDatabasePath = 'data/rss_reader.db';
 final class RepositoryConfig {
   const RepositoryConfig({required this.kind, required this.databasePath});
 
-  /// 環境変数 `REPOSITORY`（`memory` / `sqlite`、未指定なら `sqlite`）と
+  /// 環境変数 `REPOSITORY`（`memory` / `sqlite` / `firestore`、未指定なら `sqlite`）と
   /// `DATABASE_PATH`（未指定なら [defaultDatabasePath]）から作る。
   /// 空文字は未指定として扱う。`REPOSITORY` が不正なら [ArgumentError] を投げる。
   factory RepositoryConfig.fromEnvironment(Map<String, String> environment) {
@@ -15,10 +15,11 @@ final class RepositoryConfig {
       kind: switch (repository) {
         null || 'sqlite' => RepositoryKind.sqlite,
         'memory' => RepositoryKind.memory,
+        'firestore' => RepositoryKind.firestore,
         _ => throw ArgumentError.value(
           repository,
           'REPOSITORY',
-          'must be "memory" or "sqlite"',
+          'must be "memory", "sqlite" or "firestore"',
         ),
       },
       databasePath:

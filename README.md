@@ -111,7 +111,7 @@ FEED_URLS=https://example.com/feed.xml,https://example.org/rss.xml dart run bin/
 | `FEED_URLS` | `https://tminasen.dev/rss/feed.xml` | 購読して巡回するフィードの URL（カンマ区切り、http / https、要素内空白不可） |
 | `CRAWL_MODE` | `timer` | サーバー起動時の巡回モード（`timer` / `off`）。`off` のときは購読登録と定期巡回を行わない（`bin/server.dart` のみ参照） |
 | `CRAWL_INTERVAL_MINUTES` | `30` | 巡回の間隔（正の整数・分、`bin/server.dart` の `CRAWL_MODE=timer` 時のみ参照） |
-| `REPOSITORY` | `sqlite` | 保存先（`memory` / `sqlite`） |
+| `REPOSITORY` | `sqlite` | 保存先（`memory` / `sqlite` / `firestore`） |
 | `DATABASE_PATH` | `data/rss_reader.db` / `/data/rss_reader.db` | `REPOSITORY=sqlite` のときの DB ファイルパス |
 | `HOST` | `127.0.0.1` / `0.0.0.0` | 待ち受けホスト（空白不可） |
 | `PORT` | `8080` | 待ち受けポート番号（1〜65535） |
@@ -122,6 +122,8 @@ FEED_URLS=https://example.com/feed.xml,https://example.org/rss.xml CRAWL_INTERVA
 ```
 
 - `FEED_URLS` を変えても、以前の URL の購読は DB に残りますが、巡回するのは現在の `FEED_URLS` に含まれる URL だけです。
+- `REPOSITORY=firestore` のときは `DATABASE_PATH` を使いません。接続先は Firestore ライブラリが環境変数から決めます（プロジェクト ID は `GOOGLE_CLOUD_PROJECT`、エミュレータへは `FIRESTORE_EMULATOR_HOST`）。エミュレータに接続する場合も、実際に読み書きするときには `GOOGLE_CLOUD_PROJECT` が必要です。
+- Firestore の本番利用では、記事の並べ替え（`baseDate` 降順、`seq` 昇順）に複合インデックスが必要です（データベースとインデックスの作成はこのリポジトリの範囲外）。
 
 ## 静的解析・フォーマット・テスト
 
@@ -134,4 +136,20 @@ dart format --output=none --set-exit-if-changed .
 
 # 全パッケージのテスト
 bash tool/test_all.sh
+```
+
+### Firestore のテスト（エミュレータ）
+
+Firestore 版リポジトリのテストは、環境変数 `FIRESTORE_EMULATOR_HOST` が未設定なら skip されます（`bash tool/test_all.sh` はエミュレータなしで通ります）。実際に実行するには、Docker でエミュレータを起動してから `packages/server` でテストします。
+
+```sh
+# エミュレータを起動する（ホスト側ポート 8085。既定の docker compose up では起動しない）
+docker compose --profile firestore up -d firestore-emulator
+
+# Firestore 版を含めてテストする
+cd packages/server
+FIRESTORE_EMULATOR_HOST=localhost:8085 dart test
+
+# 後片付け（リポジトリのルートで実行する）
+docker compose --profile firestore down
 ```
