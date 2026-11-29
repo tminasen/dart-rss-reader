@@ -43,10 +43,10 @@ docker compose up --build
 
 #### 読み込み先フィードの変更（Docker Compose）
 
-既定の読み込み先フィードは `https://tminasen.dev/rss/feed.xml` です。別のフィードを読み込む場合は `FEED_URL` 環境変数を指定して起動します。
+既定の読み込み先フィードは `https://tminasen.dev/rss/feed.xml` です。別のフィードや複数のフィードを読み込む場合は `FEED_URLS` 環境変数（カンマ区切り）を指定して起動します。
 
 ```sh
-FEED_URL=https://example.com/feed.xml docker compose up --build
+FEED_URLS=https://example.com/feed.xml,https://example.org/rss.xml docker compose up --build
 ```
 
 - `API_BASE_URL`（web が参照する server の URL、既定値 `http://localhost:8080`）を変更する場合は、クライアントビルド時に埋め込まれるため `--build` を付けて再ビルドしてください（`compose.yaml` の `server` はポート `8080` 固定のため、別プロセスやリバースプロキシ経由のサーバーを参照する場合に指定します）。
@@ -93,14 +93,24 @@ jaspr serve --dart-define=API_BASE_URL=http://localhost:9000
 
 - `jaspr serve` は標準入力が端末でないと止まります。バックグラウンドで動かすときは、標準入力を開いたままにしてください（例: `sleep 600 | script -q /dev/null jaspr serve`）。
 
+### 3. 巡回を 1 回だけ実行する（CLI）
+
+HTTP サーバーを起動せず、対象フィードを 1 回だけ巡回して終了する場合は `bin/crawl.dart` を実行します。`CRAWL_MODE=off` で起動したサーバーと組み合わせて外部スケジューラから定期実行する用途でも使えます。全フィードの取得に失敗した場合や設定・DB 初期化に失敗した場合はエラーを 1 行 JSON で出力し、終了コード `1` で終了します。
+
+```sh
+cd packages/server
+FEED_URLS=https://example.com/feed.xml,https://example.org/rss.xml dart run bin/crawl.dart
+```
+
 ## サーバーの環境変数
 
-`server` は次の環境変数で設定を変更できます（空文字は未指定として扱います）。
+`server`（`bin/server.dart` / `bin/crawl.dart`）は次の環境変数で設定を変更できます（空文字は未指定として扱います）。
 
 | 環境変数 | 既定値（直接起動 / Compose） | 説明 |
 | --- | --- | --- |
-| `FEED_URL` | `https://tminasen.dev/rss/feed.xml` | 購読して巡回するフィードの URL（http / https） |
-| `CRAWL_INTERVAL_MINUTES` | `30` | 巡回の間隔（正の整数・分） |
+| `FEED_URLS` | `https://tminasen.dev/rss/feed.xml` | 購読して巡回するフィードの URL（カンマ区切り、http / https、要素内空白不可） |
+| `CRAWL_MODE` | `timer` | サーバー起動時の巡回モード（`timer` / `off`）。`off` のときは購読登録と定期巡回を行わない（`bin/server.dart` のみ参照） |
+| `CRAWL_INTERVAL_MINUTES` | `30` | 巡回の間隔（正の整数・分、`bin/server.dart` の `CRAWL_MODE=timer` 時のみ参照） |
 | `REPOSITORY` | `sqlite` | 保存先（`memory` / `sqlite`） |
 | `DATABASE_PATH` | `data/rss_reader.db` / `/data/rss_reader.db` | `REPOSITORY=sqlite` のときの DB ファイルパス |
 | `HOST` | `127.0.0.1` / `0.0.0.0` | 待ち受けホスト（空白不可） |
@@ -108,10 +118,10 @@ jaspr serve --dart-define=API_BASE_URL=http://localhost:9000
 | `ALLOWED_ORIGINS` | `http://localhost:8081` | CORS で許可するオリジン（カンマ区切り、http / https、パスやクエリ不可） |
 
 ```sh
-FEED_URL=https://example.com/feed.xml CRAWL_INTERVAL_MINUTES=10 dart run bin/server.dart
+FEED_URLS=https://example.com/feed.xml,https://example.org/rss.xml CRAWL_INTERVAL_MINUTES=10 dart run bin/server.dart
 ```
 
-- `FEED_URL` を変えても、以前の URL の購読は DB に残りますが、巡回するのは現在の `FEED_URL` だけです。
+- `FEED_URLS` を変えても、以前の URL の購読は DB に残りますが、巡回するのは現在の `FEED_URLS` に含まれる URL だけです。
 
 ## 静的解析・フォーマット・テスト
 

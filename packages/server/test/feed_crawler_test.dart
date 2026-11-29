@@ -322,5 +322,80 @@ void main() {
       expect(errors, isEmpty);
       expect(await articles.find(feedId: '1'), hasLength(1));
     });
+
+    // T25
+    test(
+      'should return CrawlResult(succeeded: 2, failed: 0) when both feeds succeed',
+      () async {
+        // Given: feedUrlA, feedUrlB が登録済みで両方 rssOk を返す
+        await subscriptions.add(feedUrlB);
+        responses[feedUrlA] = rssOk(['a-1']);
+        responses[feedUrlB] = rssOk(['b-1']);
+        final crawler = newCrawler([feedUrlA, feedUrlB]);
+
+        // When: 巡回する
+        final result = await crawler.crawl();
+
+        // Then: succeeded=2, failed=0, allFailed=false が返る
+        expect(result.succeeded, equals(2));
+        expect(result.failed, equals(0));
+        expect(result.allFailed, isFalse);
+      },
+    );
+
+    // T26
+    test(
+      'should return CrawlResult(succeeded: 1, failed: 1) when one feed fails and one succeeds',
+      () async {
+        // Given: feedUrlA が HTTP 500、feedUrlB が rssOk(['b-1'])
+        await subscriptions.add(feedUrlB);
+        responses[feedUrlA] = http.Response('', 500);
+        responses[feedUrlB] = rssOk(['b-1']);
+        final crawler = newCrawler([feedUrlA, feedUrlB]);
+
+        // When: 巡回する
+        final result = await crawler.crawl();
+
+        // Then: succeeded=1, failed=1, allFailed=false が返る
+        expect(result.succeeded, equals(1));
+        expect(result.failed, equals(1));
+        expect(result.allFailed, isFalse);
+      },
+    );
+
+    // T27
+    test(
+      'should return CrawlResult(succeeded: 0, failed: 2) with allFailed when all feeds fail',
+      () async {
+        // Given: feedUrlA が HTTP 500、feedUrlB が 'not xml' (200)
+        await subscriptions.add(feedUrlB);
+        responses[feedUrlA] = http.Response('', 500);
+        responses[feedUrlB] = http.Response('not xml', 200);
+        final crawler = newCrawler([feedUrlA, feedUrlB]);
+
+        // When: 巡回する
+        final result = await crawler.crawl();
+
+        // Then: succeeded=0, failed=2, allFailed=true が返る
+        expect(result.succeeded, equals(0));
+        expect(result.failed, equals(2));
+        expect(result.allFailed, isTrue);
+      },
+    );
+
+    // T28
+    test('should count 304 Not Modified as succeeded in CrawlResult', () async {
+      // Given: feedUrlA が HTTP 304 を返す
+      responses[feedUrlA] = http.Response('', 304);
+      final crawler = newCrawler([feedUrlA]);
+
+      // When: 巡回する
+      final result = await crawler.crawl();
+
+      // Then: succeeded=1, failed=0, allFailed=false が返る
+      expect(result.succeeded, equals(1));
+      expect(result.failed, equals(0));
+      expect(result.allFailed, isFalse);
+    });
   });
 }

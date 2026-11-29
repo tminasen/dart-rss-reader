@@ -1,37 +1,82 @@
 const defaultFeedUrl = 'https://tminasen.dev/rss/feed.xml';
+const defaultFeedUrls = [defaultFeedUrl];
 const defaultCrawlInterval = Duration(minutes: 30);
+const defaultCrawlMode = CrawlMode.timer;
 
-/// どのフィードを、どの間隔で巡回するか。
+final _whitespacePattern = RegExp(r'\s');
+
+/// サーバー起動時の巡回モード。
+enum CrawlMode { timer, off }
+
+/// どのフィードを、どの間隔・モードで巡回するか。
 final class CrawlConfig {
-  const CrawlConfig({required this.feedUrl, required this.interval});
+  const CrawlConfig({
+    required this.feedUrls,
+    required this.interval,
+    this.mode = defaultCrawlMode,
+  });
 
-  /// 環境変数 `FEED_URL`（未指定なら [defaultFeedUrl]）と
-  /// `CRAWL_INTERVAL_MINUTES`（正の整数・分。未指定なら [defaultCrawlInterval]）から作る。
-  /// 空文字は未指定として扱う。`FEED_URL` が http/https でない、ホストがない、
-  /// または `CRAWL_INTERVAL_MINUTES` が正の整数でなければ [ArgumentError] を投げる。
+  /// 環境変数 `FEED_URLS`（カンマ区切りの http/https URL、未指定なら [defaultFeedUrls]）、
+  /// `CRAWL_INTERVAL_MINUTES`（正の整数・分。未指定なら [defaultCrawlInterval]）、
+  /// `CRAWL_MODE`（`timer` / `off`、未指定なら [defaultCrawlMode]）から作る。
+  /// 空文字は未指定として扱う。不正値があれば [ArgumentError] を投げる。
   factory CrawlConfig.fromEnvironment(Map<String, String> environment) {
-    final feedUrl = _nonEmpty(environment['FEED_URL']) ?? defaultFeedUrl;
-    final uri = Uri.tryParse(feedUrl);
-    if (uri == null ||
-        (uri.scheme != 'http' && uri.scheme != 'https') ||
-        uri.host.isEmpty) {
-      throw ArgumentError.value(
-        feedUrl,
-        'FEED_URL',
-        'must be an http(s) URL with a host',
-      );
-    }
+    final feedUrlsRaw = _nonEmpty(environment['FEED_URLS']);
     final minutes = _nonEmpty(environment['CRAWL_INTERVAL_MINUTES']);
+    final modeRaw = _nonEmpty(environment['CRAWL_MODE']);
     return CrawlConfig(
-      feedUrl: feedUrl,
+      feedUrls: feedUrlsRaw == null
+          ? defaultFeedUrls
+          : _parseFeedUrls(feedUrlsRaw),
       interval: minutes == null
           ? defaultCrawlInterval
           : Duration(minutes: _parsePositiveInt(minutes)),
+      mode: switch (modeRaw) {
+        null || 'timer' => CrawlMode.timer,
+        'off' => CrawlMode.off,
+        _ => throw ArgumentError.value(
+          modeRaw,
+          'CRAWL_MODE',
+          'must be "timer" or "off"',
+        ),
+      },
     );
   }
 
-  final String feedUrl;
+  final List<String> feedUrls;
   final Duration interval;
+  final CrawlMode mode;
+}
+
+List<String> _parseFeedUrls(String raw) {
+  final seen = <String>{};
+  final urls = <String>[];
+  for (final part in raw.split(',')) {
+    final trimmed = part.trim();
+    if (trimmed.isEmpty) continue;
+    final uri = Uri.tryParse(trimmed);
+    if (_whitespacePattern.hasMatch(trimmed) ||
+        uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      throw ArgumentError.value(
+        trimmed,
+        'FEED_URLS',
+        'must contain http(s) URLs with a host and no whitespace',
+      );
+    }
+    if (seen.add(trimmed)) {
+      urls.add(trimmed);
+    }
+  }
+  if (urls.isEmpty) {
+    throw ArgumentError.value(
+      raw,
+      'FEED_URLS',
+      'must contain at least one valid URL',
+    );
+  }
+  return List.unmodifiable(urls);
 }
 
 int _parsePositiveInt(String value) {
