@@ -117,5 +117,47 @@ void main() {
       // Then: 旧URLが残り、新URLが登録順で追加されている
       expect([for (final s in subscriptions) s.feedUrl], [feedUrlA, feedUrlB]);
     });
+
+    // T23
+    test('should open in-memory repositories with no subscriptions '
+        'when feedUrl is omitted and kind is memory', () async {
+      // Given: memory の設定（DB パスは一時ディレクトリ）
+      final path = tempDbPath();
+      final config = RepositoryConfig(
+        kind: RepositoryKind.memory,
+        databasePath: path,
+      );
+
+      // When: feedUrl を省略して組み立てる
+      final repositories = await openRepositories(config);
+      addTearDown(repositories.close);
+      final all = await repositories.subscriptions.findAll();
+
+      // Then: インメモリ版で、購読が 0 件のまま、DB ファイルはできない
+      expect(repositories.subscriptions, isA<InMemorySubscriptionRepository>());
+      expect(all, isEmpty);
+      expect(File(path).existsSync(), isFalse);
+    });
+
+    // T24
+    test('should create parent directory and open sqlite repositories '
+        'without adding subscriptions when feedUrl is omitted', () async {
+      // Given: まだ存在しない親ディレクトリの下の DB パス
+      final path = tempDbPath().replaceFirst('rss.db', 'nested/dir/rss.db');
+      final config = RepositoryConfig(
+        kind: RepositoryKind.sqlite,
+        databasePath: path,
+      );
+
+      // When: feedUrl を省略して組み立てる
+      final repositories = await openRepositories(config);
+      addTearDown(repositories.close);
+      final all = await repositories.subscriptions.findAll();
+
+      // Then: ファイルができ、SQLite 版で、購読が 0 件のまま
+      expect(File(path).existsSync(), isTrue);
+      expect(repositories.subscriptions, isA<SqliteSubscriptionRepository>());
+      expect(all, isEmpty);
+    });
   });
 }

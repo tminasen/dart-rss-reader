@@ -2,6 +2,7 @@ import 'package:shared/shared.dart';
 
 const feedUrlA = 'https://tminasen.dev/rss/feed.xml';
 const feedUrlB = 'https://example.com/atom.xml';
+const feedUrlC = 'https://example.org/rss.xml';
 
 final rssFeed = RssFeed(
   title: 'tminasen.dev',

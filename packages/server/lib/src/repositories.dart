@@ -5,6 +5,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'default_subscription_repository.dart';
 import 'repository/article_repository.dart';
 import 'repository/in_memory_article_repository.dart';
+import 'repository/in_memory_subscription_repository.dart';
 import 'repository/sqlite_article_repository.dart';
 import 'repository/sqlite_schema.dart';
 import 'repository/sqlite_subscription_repository.dart';
@@ -24,18 +25,18 @@ final class Repositories {
   final void Function() close;
 }
 
-/// [config] に従ってリポジトリを組み立て、[feedUrl] の購読を登録する。
+/// [config] に従ってリポジトリを組み立てる。
+/// [feedUrl] を指定したときは、その購読を未取得状態で登録する。
 /// sqlite のときは DB の親ディレクトリを作り、マイグレーションを当てる。
 Future<Repositories> openRepositories(
   RepositoryConfig config, {
-  required String feedUrl,
+  String? feedUrl,
 }) async {
+  final Repositories repositories;
   switch (config.kind) {
     case RepositoryKind.memory:
-      return Repositories(
-        subscriptions: await createDefaultSubscriptionRepository(
-          feedUrl: feedUrl,
-        ),
+      repositories = Repositories(
+        subscriptions: InMemorySubscriptionRepository(),
         articles: InMemoryArticleRepository(),
         close: () {},
       );
@@ -44,13 +45,14 @@ Future<Repositories> openRepositories(
       file.parent.createSync(recursive: true);
       final db = sqlite3.open(config.databasePath);
       migrateSqliteSchema(db);
-      return Repositories(
-        subscriptions: await createDefaultSubscriptionRepository(
-          repository: SqliteSubscriptionRepository(db),
-          feedUrl: feedUrl,
-        ),
+      repositories = Repositories(
+        subscriptions: SqliteSubscriptionRepository(db),
         articles: SqliteArticleRepository(db),
         close: db.close,
       );
   }
+  if (feedUrl != null) {
+    await registerSubscriptions(repositories.subscriptions, [feedUrl]);
+  }
+  return repositories;
 }
