@@ -32,6 +32,7 @@ Future<void> main() async {
       subscriptionRepository: repositories.subscriptions,
       articleRepository: repositories.articles,
       allowedOrigins: serverConfig.allowedOrigins,
+      staticDirectory: serverConfig.staticDir,
     ),
     serverConfig.host,
     serverConfig.port,

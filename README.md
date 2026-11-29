@@ -31,13 +31,13 @@ dart pub get
 
 ### 1. Docker Compose で起動する（推奨）
 
-リポジトリルートで次を実行すると、`server`（ポート `8080`）と `web`（ポート `8081`）がビルド・起動します。
+リポジトリルートで次を実行すると、web を同梱した `server` の 1 コンテナ（ポート `8080`）がビルド・起動します。web（`index.html`・`main.client.dart.js`・`main.css`）は server が `STATIC_DIR` から配信し、API と同じオリジンから読み込まれます。
 
 ```sh
 docker compose up --build
 ```
 
-- 起動後、ブラウザで `http://localhost:8081` を開くと記事を閲覧できます。
+- 起動後、ブラウザで `http://localhost:8080` を開くと記事を閲覧できます。
 - バックグラウンドで起動する場合は `docker compose up -d --build` を使用します。
 - `server` は起動直後と、その後は一定間隔（既定 30 分）で対象フィードを巡回して SQLite に保存します。取得完了までの間は画面に「タイトル未取得」「最終取得 未取得 ・ 全0件」と表示されます。
 
@@ -49,11 +49,9 @@ docker compose up --build
 FEED_URLS=https://example.com/feed.xml,https://example.org/rss.xml docker compose up --build
 ```
 
-- `API_BASE_URL`（web が参照する server の URL、既定値 `http://localhost:8080`）を変更する場合は、クライアントビルド時に埋め込まれるため `--build` を付けて再ビルドしてください（`compose.yaml` の `server` はポート `8080` 固定のため、別プロセスやリバースプロキシ経由のサーバーを参照する場合に指定します）。
-
-```sh
-API_BASE_URL=http://localhost:9000 docker compose up --build
-```
+- イメージには `/app/bin/server`（既定のエントリポイント）・`/app/bin/crawl`（巡回を 1 回実行して終了）・`/app/bin/healthcheck`（`/healthz` の疎通確認。compose の healthcheck が使用）が入っています。実行ユーザーは root ではありません（`gcr.io/distroless/cc-debian12:nonroot`）。
+- web は相対 URL（`API_BASE_URL` を空）でビルドされるため、コンテナ起動後に別のホスト名・ポートで公開しても API の向き先を変えずに動きます。
+- 巡回だけを 1 回実行する場合: `docker compose run --rm --entrypoint /app/bin/crawl server`
 
 #### 停止・データの永続化と初期化
 
@@ -70,9 +68,11 @@ docker compose down
 docker compose down -v
 ```
 
+- 旧構成（root 実行のイメージ）で作成済みの `rss_reader_data` ボリュームは root 所有のため、root 以外で動く現在のイメージからは書き込めず、巡回が `attempt to write a readonly database` で失敗します。その場合は上記の `docker compose down -v` でボリュームを作り直してください（保存済みのデータは消えます）。
+
 ### 2. ローカルで直接起動する（Docker なし）
 
-`dart pub get` を実行した上で、server（8080 番）と web（8081 番）を別々のターミナルで起動します。
+`dart pub get` を実行した上で、server（8080 番）と web の開発サーバー（8081 番）を別々のターミナルで起動します。開発サーバーは server とオリジンが異なるため、server の CORS（`ALLOWED_ORIGINS`、既定 `http://localhost:8081`）で許可しています。この方法では `STATIC_DIR` を指定しないため、server は API のみを返します。
 
 ```sh
 # server（http://localhost:8080）
@@ -85,7 +85,7 @@ jaspr serve
 ```
 
 - web の開発サーバーのポートは `packages/web/pubspec.yaml` の `jaspr.port` で 8081 にしています。
-- web が呼ぶ API の URL は、既定で `http://localhost:8080` です。変える場合は `--dart-define` で指定します。
+- web が呼ぶ API の URL は、既定で `http://localhost:8080` です。変える場合は `--dart-define` で指定します（Docker イメージでは空＝相対 URL でビルドします）。
 
 ```sh
 jaspr serve --dart-define=API_BASE_URL=http://localhost:9000
@@ -104,7 +104,7 @@ FEED_URLS=https://example.com/feed.xml,https://example.org/rss.xml dart run bin/
 
 ## サーバーの環境変数
 
-`server`（`bin/server.dart` / `bin/crawl.dart`）は次の環境変数で設定を変更できます（空文字は未指定として扱います）。
+`server`（`bin/server.dart` / `bin/crawl.dart` / `bin/healthcheck.dart`）は次の環境変数で設定を変更できます（空文字は未指定として扱います）。
 
 | 環境変数 | 既定値（直接起動 / Compose） | 説明 |
 | --- | --- | --- |
@@ -115,6 +115,7 @@ FEED_URLS=https://example.com/feed.xml,https://example.org/rss.xml dart run bin/
 | `DATABASE_PATH` | `data/rss_reader.db` / `/data/rss_reader.db` | `REPOSITORY=sqlite` のときの DB ファイルパス |
 | `HOST` | `127.0.0.1` / `0.0.0.0` | 待ち受けホスト（空白不可） |
 | `PORT` | `8080` | 待ち受けポート番号（1〜65535） |
+| `STATIC_DIR` | 未指定（静的配信なし） / `/app/public`（Docker イメージ） | 静的ファイル（web のビルド成果物）を配信するディレクトリ。API のパス（`/healthz` `/feeds` `/articles`）が優先され、存在しないファイルは 404。存在しないディレクトリを指定すると起動に失敗する（`bin/server.dart` のみ参照） |
 | `ALLOWED_ORIGINS` | `http://localhost:8081` | CORS で許可するオリジン（カンマ区切り、http / https、パスやクエリ不可） |
 
 ```sh

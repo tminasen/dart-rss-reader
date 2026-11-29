@@ -97,6 +97,27 @@ void main() {
       },
     );
 
+    test('should send GET /articles?limit=100 when baseUrl is empty', () async {
+      // Given: リクエストを記録し、200 と空の一覧を返す MockClient と、空の baseUrl
+      final requests = <http.Request>[];
+      final mock = MockClient((request) async {
+        requests.add(request);
+        return http.Response.bytes(
+          utf8.encode(jsonEncode({'items': [], 'limit': 100, 'offset': 0})),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final emptyBaseUrl = Uri.parse('');
+
+      // When: 記事一覧を取得する
+      await ArticlesApiClient(mock, baseUrl: emptyBaseUrl).fetchArticles();
+
+      // Then: 相対 URL /articles?limit=100 に GET が送られる
+      expect(requests.single.method, equals('GET'));
+      expect(requests.single.url, equals(Uri.parse('/articles?limit=100')));
+    });
+
     // T20
     test('should return empty list when items array is empty', () async {
       // Given: 200 で items が空配列のレスポンスを返す MockClient
@@ -278,6 +299,31 @@ void main() {
 
       // Then: パスセグメントが URL エンコードされて送信される
       expect(requests.single.url.path, equals('/articles/id%2Fwith%2Fslash'));
+    });
+
+    test('should send PATCH /articles/a%2Fb when baseUrl is empty', () async {
+      // Given: リクエストを記録し、200 と更新後の記事を返す MockClient と、空の baseUrl
+      final requests = <http.Request>[];
+      final mock = MockClient((request) async {
+        requests.add(request);
+        return jsonResponse(<String, dynamic>{
+          'id': 'a/b',
+          'feedId': 'f-1',
+          'isRead': true,
+          'article': rssArticleA.toJson(),
+        });
+      });
+      final emptyBaseUrl = Uri.parse('');
+
+      // When: スラッシュを含む ID で既読に更新する
+      await ArticlesApiClient(
+        mock,
+        baseUrl: emptyBaseUrl,
+      ).updateArticleRead('a/b', isRead: true);
+
+      // Then: 相対 URL /articles/a%2Fb に PATCH が送られる
+      expect(requests.single.method, equals('PATCH'));
+      expect(requests.single.url, equals(Uri.parse('/articles/a%2Fb')));
     });
 
     // T27
