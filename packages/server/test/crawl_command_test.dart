@@ -250,7 +250,7 @@ void main() {
           RepositoryConfig(kind: RepositoryKind.sqlite, databasePath: dbPath),
           feedUrl: feedUrlA,
         );
-        initial.close();
+        await initial.close();
 
         final env = {
           'REPOSITORY': 'sqlite',

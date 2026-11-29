@@ -1,14 +1,42 @@
 import 'dart:convert';
 
 import 'package:server/server.dart';
+import 'package:server/src/repository/article_repository.dart';
 import 'package:server/src/repository/in_memory_article_repository.dart';
 import 'package:server/src/repository/in_memory_subscription_repository.dart';
+import 'package:server/src/repository/stored_article.dart';
+import 'package:shared/shared.dart';
 import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
 
 import 'repository/fixtures.dart';
 
 void noopLogger(String message, bool isError) {}
+
+/// [find] を呼ぶと [StateError] を投げ、残りは [_inner] に委譲する。
+final class FindForbiddenArticleRepository implements ArticleRepository {
+  FindForbiddenArticleRepository(this._inner);
+
+  final InMemoryArticleRepository _inner;
+
+  @override
+  Future<List<StoredArticle>> addAll(String feedId, List<Article> articles) =>
+      _inner.addAll(feedId, articles);
+
+  @override
+  Future<StoredArticle?> findById(String id) => _inner.findById(id);
+
+  @override
+  Future<List<StoredArticle>> find({int? limit}) =>
+      Future.error(StateError('find must not be called'));
+
+  @override
+  Future<int> count(String feedId) => _inner.count(feedId);
+
+  @override
+  Future<StoredArticle> setRead(String id, {required bool isRead}) =>
+      _inner.setRead(id, isRead: isRead);
+}
 
 void main() {
   group('GET /feeds', () {
@@ -275,6 +303,28 @@ void main() {
         return (jsonDecode(await response.readAsString()) as List)
             .cast<Map<String, dynamic>>();
       }
+
+      test('should get articleCount from count without calling find', () async {
+        // Given: 購読2件と、find を呼ぶと失敗する記事リポジトリ（'1' に2件）
+        await subRepo.add(feedUrlA);
+        await subRepo.add(feedUrlB);
+        final inner = InMemoryArticleRepository();
+        await inner.addAll('1', [rss(1), rss(2)]);
+        handler = buildHandler(
+          subscriptionRepository: subRepo,
+          articleRepository: FindForbiddenArticleRepository(inner),
+          logger: noopLogger,
+        );
+
+        // When: GET /feeds を処理する
+        final response = await handler(feedsRequest);
+
+        // Then: 200 で articleCount が登録順に [2, 0]
+        expect(response.statusCode, equals(200));
+        final body = (jsonDecode(await response.readAsString()) as List)
+            .cast<Map<String, dynamic>>();
+        expect([for (final f in body) f['articleCount']], equals([2, 0]));
+      });
 
       test(
         'should return articleCount 3 when the feed has 3 articles',

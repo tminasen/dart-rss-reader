@@ -72,6 +72,15 @@ List<String> guidsOf(List<StoredArticle> articles) => [
   for (final a in articles) (a.article as RssArticle).guid!,
 ];
 
+/// [feedId] のフィードの保存済み記事。
+Future<List<StoredArticle>> savedIn(
+  InMemoryArticleRepository articles,
+  String feedId,
+) async => [
+  for (final a in await articles.find())
+    if (a.feedId == feedId) a,
+];
+
 void main() {
   late InMemorySubscriptionRepository subscriptions;
   late InMemoryArticleRepository articles;
@@ -107,7 +116,7 @@ void main() {
       await crawler.crawl();
 
       // Then: 2件が保存される
-      expect(guidsOf(await articles.find(feedId: '1')), ['post-1', 'post-2']);
+      expect(guidsOf(await savedIn(articles, '1')), ['post-1', 'post-2']);
     });
 
     test(
@@ -139,7 +148,7 @@ void main() {
         await crawler.crawl();
 
         // Then: 記事は2件のまま
-        expect(await articles.find(feedId: '1'), hasLength(2));
+        expect(await savedIn(articles, '1'), hasLength(2));
       },
     );
 
@@ -156,7 +165,7 @@ void main() {
         await crawler.crawl();
 
         // Then: 保存は3件になる
-        expect(await articles.find(feedId: '1'), hasLength(3));
+        expect(await savedIn(articles, '1'), hasLength(3));
       },
     );
 
@@ -183,7 +192,7 @@ void main() {
 
         // Then: 和集合の各記事が1回だけ保存される
         final union = {for (final r in rounds) ...r};
-        final saved = guidsOf(await articles.find(feedId: '1'));
+        final saved = guidsOf(await savedIn(articles, '1'));
         expect(saved.toSet(), equals(union));
         expect(saved, hasLength(union.length));
       });
@@ -202,8 +211,8 @@ void main() {
         await crawler.crawl();
 
         // Then: フィードごとに保存される
-        expect(await articles.find(feedId: '1'), hasLength(2));
-        expect(guidsOf(await articles.find(feedId: '2')), ['b-1']);
+        expect(await savedIn(articles, '1'), hasLength(2));
+        expect(guidsOf(await savedIn(articles, '2')), ['b-1']);
       },
     );
 
@@ -220,7 +229,7 @@ void main() {
         await crawler.crawl();
 
         // Then: 例外を投げずに B が保存され、A の失敗が通知される
-        expect(guidsOf(await articles.find(feedId: '2')), ['b-1']);
+        expect(guidsOf(await savedIn(articles, '2')), ['b-1']);
         expect(errors, hasLength(1));
         expect(errors.single.$1, equals(feedUrlA));
         expect(errors.single.$2, isA<FeedHttpStatusException>());
@@ -240,7 +249,7 @@ void main() {
         await crawler.crawl();
 
         // Then: 例外を投げずに B が保存され、A の失敗が通知される
-        expect(guidsOf(await articles.find(feedId: '2')), ['b-1']);
+        expect(guidsOf(await savedIn(articles, '2')), ['b-1']);
         expect(errors, hasLength(1));
         expect(errors.single.$1, equals(feedUrlA));
         expect(errors.single.$2, isA<FeedParseException>());
@@ -262,7 +271,7 @@ void main() {
 
         // Then: 設定のURLだけを取得し、旧URLの記事は保存されない
         expect(requested, [feedUrlA]);
-        expect(await articles.find(feedId: '2'), isEmpty);
+        expect(await savedIn(articles, '2'), isEmpty);
       },
     );
 
@@ -277,7 +286,7 @@ void main() {
         await crawler.crawl();
 
         // Then: 保存・記録・エラーのいずれもない
-        expect(await articles.find(feedId: '1'), isEmpty);
+        expect(await savedIn(articles, '1'), isEmpty);
         expect((await subscriptions.findById('1'))!.lastFetchedAt, isNull);
         expect(errors, isEmpty);
       },
@@ -302,7 +311,7 @@ void main() {
         await crawler.crawl();
 
         // Then: 記事は保存され、失敗が通知される
-        expect(guidsOf(await articles.find(feedId: '1')), ['post-1', 'post-2']);
+        expect(guidsOf(await savedIn(articles, '1')), ['post-1', 'post-2']);
         expect(errors, hasLength(1));
         expect(errors.single.$1, equals(feedUrlA));
         expect(errors.single.$2, isA<StateError>());
@@ -320,7 +329,7 @@ void main() {
       // Then: 登録済みの A だけ取得し、エラーにならない
       expect(requested, [feedUrlA]);
       expect(errors, isEmpty);
-      expect(await articles.find(feedId: '1'), hasLength(1));
+      expect(await savedIn(articles, '1'), hasLength(1));
     });
 
     // T25

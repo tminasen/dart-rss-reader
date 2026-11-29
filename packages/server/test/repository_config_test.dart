@@ -31,6 +31,17 @@ void main() {
       expect(config.kind, RepositoryKind.memory);
     });
 
+    test('should use firestore when REPOSITORY is firestore', () {
+      // Given: REPOSITORY=firestore
+      final environment = {'REPOSITORY': 'firestore'};
+
+      // When: 設定を作る
+      final config = RepositoryConfig.fromEnvironment(environment);
+
+      // Then: Firestore 版になる
+      expect(config.kind, RepositoryKind.firestore);
+    });
+
     test('should use given path when REPOSITORY is sqlite with path', () {
       // Given: REPOSITORY=sqlite と DATABASE_PATH
       final environment = {

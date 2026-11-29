@@ -54,7 +54,7 @@ void main() {
     });
 
     test(
-      'should return all articles newest first with default paging when no parameters',
+      'should return all articles newest first with default limit when no parameters',
       () async {
         // Given: 記事が登録されたリポジトリ
         final handler = handlerWith(await seeded());
@@ -62,10 +62,9 @@ void main() {
         // When: パラメータなしで GET /articles を処理する
         final json = await decode(await handler(get('')));
 
-        // Then: 全件が新しい順で、既定の limit / offset が返る
+        // Then: 全件が新しい順で、既定の limit が返る
         expect(ids(json), equals(['4', '3', '2', '1']));
         expect(json['limit'], equals(20));
-        expect(json['offset'], equals(0));
       },
     );
 
@@ -73,13 +72,38 @@ void main() {
       // Given: 記事が登録されたリポジトリ
       final handler = handlerWith(await seeded());
 
-      // When: feedId=1&limit=1 で GET /articles を処理する
-      final json = await decode(await handler(get('?feedId=1&limit=1')));
+      // When: limit=1 で GET /articles を処理する
+      final json = await decode(await handler(get('?limit=1')));
 
-      // Then: 先頭は入れ子の形の rss(3) になる
+      // Then: 先頭は入れ子の形の atomArticle になる
       expect(json['items'], [
-        {'id': '3', 'feedId': '1', 'isRead': false, 'article': rss(3).toJson()},
+        {
+          'id': '4',
+          'feedId': '2',
+          'isRead': false,
+          'article': atomArticle.toJson(),
+        },
       ]);
+    });
+
+    test('should return only items and limit when listed', () async {
+      // Given: feed-a に rss(1)〜rss(3) が保存されたリポジトリ
+      final repo = InMemoryArticleRepository();
+      await repo.addAll('feed-a', [rss(1), rss(2), rss(3)]);
+      final handler = handlerWith(repo);
+
+      // When: limit=2 で GET /articles を処理する
+      final response = await handler(get('?limit=2'));
+
+      // Then: 200。body のキーは items と limit だけで、新しい順に2件が返る
+      expect(response.statusCode, equals(200));
+      final json = await decode(response);
+      expect(json.keys.toSet(), equals({'items', 'limit'}));
+      expect(
+        (json['items'] as List).map((e) => (e as Map)['article']),
+        equals([rss(3).toJson(), rss(2).toJson()]),
+      );
+      expect(json['limit'], equals(2));
     });
 
     test('should return empty items when no articles exist', () async {
@@ -89,107 +113,51 @@ void main() {
       // When: GET /articles を処理する
       final response = await handler(get(''));
 
-      // Then: 200 で空の items と既定のページ情報が返る
+      // Then: 200 で空の items と既定の limit だけが返る
       expect(response.statusCode, equals(200));
-      expect(await decode(response), {'items': [], 'limit': 20, 'offset': 0});
-    });
-
-    test('should filter by feedId when feedId is given', () async {
-      // Given: 記事が登録されたリポジトリ
-      final handler = handlerWith(await seeded());
-
-      // When: feedId=1 で GET /articles を処理する
-      final json = await decode(await handler(get('?feedId=1')));
-
-      // Then: フィード 1 の記事だけが新しい順で返る
-      expect(ids(json), equals(['3', '2', '1']));
-    });
-
-    test('should return only unread when unread=true', () async {
-      // Given: 記事が登録されたリポジトリ（'2' は既読）
-      final handler = handlerWith(await seeded());
-
-      // When: unread=true で GET /articles を処理する
-      final json = await decode(await handler(get('?unread=true')));
-
-      // Then: 未読だけが返る
-      expect(ids(json), equals(['4', '3', '1']));
-    });
-
-    test('should filter by feedId and unread when both are given', () async {
-      // Given: 記事が登録されたリポジトリ
-      final handler = handlerWith(await seeded());
-
-      // When: feedId=1&unread=true で GET /articles を処理する
-      final json = await decode(await handler(get('?feedId=1&unread=true')));
-
-      // Then: フィード 1 の未読だけが返る
-      expect(ids(json), equals(['3', '1']));
-    });
-
-    test('should not filter when unread=false', () async {
-      // Given: 記事が登録されたリポジトリ
-      final handler = handlerWith(await seeded());
-
-      // When: unread=false で GET /articles を処理する
-      final json = await decode(await handler(get('?unread=false')));
-
-      // Then: 既読を含む全件が返る
-      expect(ids(json), equals(['4', '3', '2', '1']));
-    });
-
-    test('should return empty items when feedId does not exist', () async {
-      // Given: 記事が登録されたリポジトリ
-      final handler = handlerWith(await seeded());
-
-      // When: 存在しない feedId で GET /articles を処理する
-      final response = await handler(get('?feedId=999'));
-
-      // Then: 200 で空の items が返る
-      expect(response.statusCode, equals(200));
-      expect(ids(await decode(response)), equals([]));
+      expect(await decode(response), {'items': [], 'limit': 20});
     });
 
     test(
-      'should keep order and only drop read articles when unread=true for any feedId',
+      'should ignore offset, unread and feedId when they are given',
       () async {
-        // Given: 記事が登録されたリポジトリ
-        final handler = handlerWith(await seeded());
+        // Given: feed-a に rss(1)〜rss(3)、feed-b に rss(4) を保存し、rss(4) を既読にしたリポジトリ
+        final repo = InMemoryArticleRepository();
+        await repo.addAll('feed-a', [rss(1), rss(2), rss(3)]);
+        final stored = await repo.addAll('feed-b', [rss(4)]);
+        await repo.setRead(stored.single.id, isRead: true);
+        final handler = handlerWith(repo);
 
-        for (final feedQuery in ['', '&feedId=1', '&feedId=2', '&feedId=999']) {
-          // When: unread の有無で同じ feedId の一覧を取得する
-          final all = await decode(
-            await handler(get('?unread=false$feedQuery')),
-          );
-          final unread = await decode(
-            await handler(get('?unread=true$feedQuery')),
-          );
+        // When: 削除したパラメータ付きで GET /articles を処理する
+        final response = await handler(
+          get('?limit=2&offset=1&unread=true&feedId=feed-a'),
+        );
 
-          // Then: 未読の一覧は、全件のうち isRead == false のものを順序を保って並べたもの
-          final expected = (all['items'] as List)
-              .where((e) => (e as Map)['isRead'] == false)
-              .toList();
-          expect(
-            unread['items'],
-            equals(expected),
-            reason: 'feedQuery=$feedQuery',
-          );
-        }
+        // Then: 200。?limit=2 だけのときと同じ結果になる
+        expect(response.statusCode, equals(200));
+        final json = await decode(response);
+        expect(
+          (json['items'] as List).map((e) => (e as Map)['article']),
+          equals([rss(4).toJson(), rss(3).toJson()]),
+        );
+        expect(json.keys.toSet(), equals({'items', 'limit'}));
       },
     );
 
-    test('should slice a page when limit and offset are given', () async {
-      // Given: 記事が登録されたリポジトリ
-      final handler = handlerWith(await seeded());
+    test(
+      'should return 200 when offset and unread have values that used to be invalid',
+      () async {
+        // Given: 空のリポジトリ
+        final handler = handlerWith(InMemoryArticleRepository());
 
-      // When: limit=2&offset=1 で GET /articles を処理する
-      final json = await decode(await handler(get('?limit=2&offset=1')));
+        // When: 旧仕様では 400 だった値で GET /articles を処理する
+        final response = await handler(get('?offset=-1&unread=yes'));
 
-      // Then: 新しい順の [1,3) が返り、limit / offset も返る
-      expect(ids(json), equals(['3', '2']));
-      expect(json['limit'], equals(2));
-      expect(json['offset'], equals(1));
-    });
+        // Then: 200 で空の items と既定の limit が返る
+        expect(response.statusCode, equals(200));
+        expect(await decode(response), {'items': [], 'limit': 20});
+      },
+    );
 
     test('should return only one article when limit=1', () async {
       // Given: 記事が登録されたリポジトリ
@@ -215,18 +183,6 @@ void main() {
       expect(json['limit'], equals(100));
     });
 
-    test('should return from the head when offset=0 is explicit', () async {
-      // Given: 記事が登録されたリポジトリ
-      final handler = handlerWith(await seeded());
-
-      // When: limit=2&offset=0 で GET /articles を処理する
-      final json = await decode(await handler(get('?limit=2&offset=0')));
-
-      // Then: 先頭の2件が返り、offset は 0
-      expect(ids(json), equals(['4', '3']));
-      expect(json['offset'], equals(0));
-    });
-
     test('should limit to 20 items when limit is omitted', () async {
       // Given: 25 件の記事が登録されたリポジトリ
       final repo = InMemoryArticleRepository();
@@ -240,58 +196,6 @@ void main() {
       expect(ids(json), equals([for (var n = 25; n >= 6; n--) '$n']));
       expect(json['limit'], equals(20));
     });
-
-    test('should return the last article when offset points to it', () async {
-      // Given: 記事が登録されたリポジトリ（4件）
-      final handler = handlerWith(await seeded());
-
-      // When: offset=3 で GET /articles を処理する
-      final json = await decode(await handler(get('?offset=3')));
-
-      // Then: 最後の1件が返り、既定の limit と指定した offset が返る
-      expect(ids(json), equals(['1']));
-      expect(json['limit'], equals(20));
-      expect(json['offset'], equals(3));
-    });
-
-    test('should return empty items when offset equals the count', () async {
-      // Given: 記事が登録されたリポジトリ（4件）
-      final handler = handlerWith(await seeded());
-
-      // When: offset=4 で GET /articles を処理する
-      final response = await handler(get('?offset=4'));
-
-      // Then: 200 で空の items が返り、offset は 4
-      expect(response.statusCode, equals(200));
-      final json = await decode(response);
-      expect(ids(json), equals([]));
-      expect(json['offset'], equals(4));
-    });
-
-    test(
-      'should match skip and take of all articles when paging for any limit and offset',
-      () async {
-        // Given: 記事が登録されたリポジトリ
-        final handler = handlerWith(await seeded());
-        final all = ids(await decode(await handler(get('?limit=100'))));
-
-        for (final limit in [1, 2, 3, 4, 5, 20, 100]) {
-          for (final offset in [0, 1, 2, 3, 4, 5]) {
-            // When: limit と offset を指定して GET /articles を処理する
-            final json = await decode(
-              await handler(get('?limit=$limit&offset=$offset')),
-            );
-
-            // Then: 全件の新しい順を skip(offset).take(limit) したものと一致する
-            expect(
-              ids(json),
-              equals(all.skip(offset).take(limit).toList()),
-              reason: 'limit=$limit offset=$offset',
-            );
-          }
-        }
-      },
-    );
 
     test('should return 400 when limit=0', () async {
       // Given: 記事が登録されたリポジトリ
@@ -336,39 +240,6 @@ void main() {
       // Then: application/json で error が文字列の本文になる
       expect(response.mimeType, equals('application/json'));
       expect((await decode(response))['error'], isA<String>());
-    });
-
-    test('should return 400 when offset is negative', () async {
-      // Given: 記事が登録されたリポジトリ
-      final handler = handlerWith(await seeded());
-
-      // When: offset=-1 で GET /articles を処理する
-      final response = await handler(get('?offset=-1'));
-
-      // Then: 400 になる
-      expect(response.statusCode, equals(400));
-    });
-
-    test('should return 400 when offset is not an integer', () async {
-      // Given: 記事が登録されたリポジトリ
-      final handler = handlerWith(await seeded());
-
-      // When: offset=abc で GET /articles を処理する
-      final response = await handler(get('?offset=abc'));
-
-      // Then: 400 になる
-      expect(response.statusCode, equals(400));
-    });
-
-    test('should return 400 when unread is neither true nor false', () async {
-      // Given: 記事が登録されたリポジトリ
-      final handler = handlerWith(await seeded());
-
-      // When: unread=yes で GET /articles を処理する
-      final response = await handler(get('?unread=yes'));
-
-      // Then: 400 になる
-      expect(response.statusCode, equals(400));
     });
   });
 

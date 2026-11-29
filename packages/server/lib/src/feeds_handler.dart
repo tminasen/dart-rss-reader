@@ -18,7 +18,7 @@ Handler feedsHandler(
           title: subscription.feed?.title,
           url: subscription.feedUrl,
           lastFetchedAt: subscription.lastFetchedAt?.toUtc(),
-          articleCount: (await articles.find(feedId: subscription.id)).length,
+          articleCount: await articles.count(subscription.id),
         ),
     ];
     return Response.ok(

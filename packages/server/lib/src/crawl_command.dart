@@ -42,6 +42,6 @@ Future<int> runCrawlCommand({
     return 1;
   } finally {
     httpClient?.close();
-    repositories?.close();
+    await repositories?.close();
   }
 }

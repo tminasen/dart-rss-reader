@@ -100,7 +100,7 @@ void articleRepositoryContract(
 
           // When: 同じ guid の記事を再保存する
           final stored = await repo.addAll('feed-a', [rss(1)]);
-          final all = await repo.find(feedId: 'feed-a');
+          final all = await repo.find();
 
           // Then: 保存されず、件数は増えない
           expect(stored, isEmpty);
@@ -331,53 +331,6 @@ void articleRepositoryContract(
         );
       });
 
-      // T31
-      test('should filter by feedId when feedId is given', () async {
-        // Given: 2フィードに4件保存済み
-        final repo = await createRepository();
-        await _seedFour(repo);
-
-        // When: feed-a で絞り込む
-        final found = await repo.find(feedId: 'feed-a');
-
-        // Then: feed-a の記事だけが新しい順に返る
-        expect(found.map((s) => s.article), equals([rss(3), rss(2), rss(1)]));
-      });
-
-      // T32
-      test(
-        'should return only unread articles when unreadOnly is true',
-        () async {
-          // Given: 4件保存済みで、rss(3) が既読
-          final repo = await createRepository();
-          final seeded = await _seedFour(repo);
-          await repo.setRead(seeded[2].id, isRead: true);
-
-          // When: 未読だけで取得する
-          final found = await repo.find(unreadOnly: true);
-
-          // Then: rss(3) を除いた記事が新しい順に返る
-          expect(found.map((s) => s.article), equals([rss(4), rss(2), rss(1)]));
-        },
-      );
-
-      // T33
-      test(
-        'should combine feedId and unreadOnly when both are given',
-        () async {
-          // Given: 4件保存済みで、rss(3) が既読
-          final repo = await createRepository();
-          final seeded = await _seedFour(repo);
-          await repo.setRead(seeded[2].id, isRead: true);
-
-          // When: feed-a かつ未読だけで取得する
-          final found = await repo.find(feedId: 'feed-a', unreadOnly: true);
-
-          // Then: feed-a の未読だけが返る
-          expect(found.map((s) => s.article), equals([rss(2), rss(1)]));
-        },
-      );
-
       // T34
       test('should put articles without date last in saved order', () async {
         // Given: 日時なしの記事2件と日時ありの記事1件
@@ -441,60 +394,20 @@ void articleRepositoryContract(
         });
       }
 
-      // T36
-      test('should return first page when offset is 0', () async {
-        // Given: 5件保存済み
-        final repo = await createRepository();
-        await _seedFeedA(repo, 5);
-
-        // When: limit 2、offset 0 で取得する
-        final page = await repo.find(limit: 2, offset: 0);
-
-        // Then: 新しい順の先頭2件
-        expect(page.map((s) => s.article), equals([rss(5), rss(4)]));
-      });
-
-      // T37
-      test('should return second page when offset is 2', () async {
-        // Given: 5件保存済み
-        final repo = await createRepository();
-        await _seedFeedA(repo, 5);
-
-        // When: limit 2、offset 2 で取得する
-        final page = await repo.find(limit: 2, offset: 2);
-
-        // Then: 3〜4件目
-        expect(page.map((s) => s.article), equals([rss(3), rss(2)]));
-      });
-
-      // T38
       test(
-        'should return remaining articles when last page is partial',
+        'should return newest articles up to limit when limit is given',
         () async {
-          // Given: 5件保存済み
+          // Given: 2フィードに4件保存済み
           final repo = await createRepository();
-          await _seedFeedA(repo, 5);
+          await _seedFour(repo);
 
-          // When: limit 2、offset 4 で取得する
-          final page = await repo.find(limit: 2, offset: 4);
+          // When: limit 2 で取得する
+          final page = await repo.find(limit: 2);
 
-          // Then: 残りの1件だけ
-          expect(page.map((s) => s.article), equals([rss(1)]));
+          // Then: 新しい順の先頭2件
+          expect(page.map((s) => s.article), equals([rss(4), rss(3)]));
         },
       );
-
-      // T39
-      test('should return empty list when offset equals count', () async {
-        // Given: 5件保存済み
-        final repo = await createRepository();
-        await _seedFeedA(repo, 5);
-
-        // When: limit 2、offset 5 で取得する
-        final page = await repo.find(limit: 2, offset: 5);
-
-        // Then: 空
-        expect(page, isEmpty);
-      });
 
       // T40
       test('should return one article when limit is 1', () async {
@@ -531,31 +444,25 @@ void articleRepositoryContract(
         },
       );
 
-      // P1
+      // limit 件数の上限
       for (var n = 0; n <= 6; n++) {
         test(
-          'should return min(limit, remaining) articles when $n saved',
+          'should return min(limit, saved) articles when $n saved',
           () async {
             // Given: n 件保存済み
             final repo = await createRepository();
             await _seedFeedA(repo, n);
 
             for (var limit = 1; limit <= 7; limit++) {
-              for (var offset = 0; offset <= 7; offset++) {
-                // When: limit と offset を指定して取得する
-                final page = await repo.find(limit: limit, offset: offset);
+              // When: limit を指定して取得する
+              final page = await repo.find(limit: limit);
 
-                // Then: 件数は min(limit, max(0, n - offset))
-                final expected = [
-                  limit,
-                  n - offset < 0 ? 0 : n - offset,
-                ].reduce((a, b) => a < b ? a : b);
-                expect(
-                  page,
-                  hasLength(expected),
-                  reason: 'n=$n limit=$limit offset=$offset',
-                );
-              }
+              // Then: 件数は min(limit, n)
+              expect(
+                page,
+                hasLength(limit < n ? limit : n),
+                reason: 'n=$n limit=$limit',
+              );
             }
           },
         );
@@ -573,43 +480,62 @@ void articleRepositoryContract(
         // Then: ArgumentError
         await expectLater(call, throwsArgumentError);
       });
+    });
 
-      // T42
-      test('should throw ArgumentError when offset is negative', () async {
-        // Given: 5件保存済み
+    group('count', () {
+      test('should return count per feed when articles are saved', () async {
+        // Given: feed-a に3件、feed-b に1件保存済み
         final repo = await createRepository();
-        await _seedFeedA(repo, 5);
+        await _seedFour(repo);
 
-        // When: offset -1 で取得する
-        final call = repo.find(offset: -1);
+        // When: フィードごとに件数を取得する
+        final a = await repo.count('feed-a');
+        final b = await repo.count('feed-b');
 
-        // Then: ArgumentError
-        await expectLater(call, throwsArgumentError);
+        // Then: feed-a は3、feed-b は1
+        expect(a, equals(3));
+        expect(b, equals(1));
       });
 
-      // P2
-      for (var n = 0; n <= 7; n++) {
-        for (var k = 1; k <= 4; k++) {
-          test('should concatenate pages into full list when $n saved '
-              'and page size is $k', () async {
-            // Given: n 件保存済み
-            final repo = await createRepository();
-            await _seedFeedA(repo, n);
-            final full = await repo.find();
+      test('should return 0 when feed has no articles', () async {
+        // Given: 空のリポジトリ
+        final repo = await createRepository();
 
-            // When: offset を 0, k, 2k, … と進め、空になるまでページを連結する
-            final concatenated = <StoredArticle>[];
-            for (var offset = 0; ; offset += k) {
-              final page = await repo.find(limit: k, offset: offset);
-              if (page.isEmpty) break;
-              concatenated.addAll(page);
-            }
+        // When: 記事のないフィードの件数を取得する
+        final n = await repo.count('feed-x');
 
-            // Then: limit なしの結果と一致する
-            expect(concatenated, equals(full));
-          });
-        }
-      }
+        // Then: 0
+        expect(n, equals(0));
+      });
+
+      test('should count read articles when some are read', () async {
+        // Given: 4件保存済みで、rss(3) が既読
+        final repo = await createRepository();
+        final seeded = await _seedFour(repo);
+        await repo.setRead(seeded[2].id, isRead: true);
+
+        // When: feed-a の件数を取得する
+        final n = await repo.count('feed-a');
+
+        // Then: 既読も含めて3
+        expect(n, equals(3));
+      });
+
+      test(
+        'should not increase count when same article is saved again',
+        () async {
+          // Given: 同じ記事を2回保存する
+          final repo = await createRepository();
+          await repo.addAll('feed-a', [rss(1)]);
+          await repo.addAll('feed-a', [rss(1)]);
+
+          // When: 件数を取得する
+          final n = await repo.count('feed-a');
+
+          // Then: 1
+          expect(n, equals(1));
+        },
+      );
     });
 
     group('setRead', () {
@@ -647,11 +573,11 @@ void articleRepositoryContract(
 
           // When: 未読に戻す
           final r = await repo.setRead(stored[0].id, isRead: false);
-          final unread = await repo.find(unreadOnly: true);
+          final found = await repo.findById(stored[0].id);
 
-          // Then: 未読になり、未読一覧に含まれる
+          // Then: 戻り値にも再取得にも未読が反映される
           expect(r.isRead, isFalse);
-          expect(unread.map((s) => s.id), contains(stored[0].id));
+          expect(found?.isRead, isFalse);
         },
       );
 

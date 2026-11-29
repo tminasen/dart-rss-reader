@@ -63,7 +63,7 @@ void main() {
 
       // Then: 何も追加されず、2件のまま
       expect(added, isEmpty);
-      expect(await repo2.find(feedId: 'feed-a'), hasLength(2));
+      expect(await repo2.find(), hasLength(2));
     });
 
     test('should not reuse article id when added after reopen', () async {
@@ -139,7 +139,7 @@ void main() {
   });
 
   group('SqliteArticleRepository vs InMemoryArticleRepository', () {
-    // 同じ操作列を当てると、find の結果が両実装で一致する
+    // 同じ操作列を当てると、find と count の結果が両実装で一致する
     for (var seed = 0; seed < 20; seed++) {
       test(
         'should return same results as in-memory when seed is $seed',
@@ -155,26 +155,19 @@ void main() {
             await _apply(repo, operations);
           }
 
-          // Then: 全件と絞り込み＋ページングの結果が、ID を除いて一致する
+          // Then: 全件・limit 付きの結果が ID を除いて一致し、フィードごとの件数も一致する
           expect(_view(await sqlite.find()), _view(await inMemory.find()));
           expect(
-            _view(
-              await sqlite.find(
-                feedId: 'feed-a',
-                unreadOnly: true,
-                limit: 2,
-                offset: 1,
-              ),
-            ),
-            _view(
-              await inMemory.find(
-                feedId: 'feed-a',
-                unreadOnly: true,
-                limit: 2,
-                offset: 1,
-              ),
-            ),
+            _view(await sqlite.find(limit: 2)),
+            _view(await inMemory.find(limit: 2)),
           );
+          for (final feedId in ['feed-a', 'feed-b']) {
+            expect(
+              await sqlite.count(feedId),
+              await inMemory.count(feedId),
+              reason: feedId,
+            );
+          }
         },
       );
     }

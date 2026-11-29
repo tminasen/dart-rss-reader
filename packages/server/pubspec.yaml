@@ -6,6 +6,8 @@ environment:
 dev_dependencies:
   test: ^1.33.0
 dependencies:
+  crypto: ^3.0.0
+  google_cloud_firestore: 0.5.5
   http: ^1.1.0
   shared: ^0.0.0
   shelf: ^1.4.3

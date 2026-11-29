@@ -35,5 +35,15 @@ services:
       server:
         condition: service_healthy
 
+  # Firestore エミュレータ（テスト用）。既定の `docker compose up` では起動しない。
+  # `docker compose --profile firestore up -d firestore-emulator` で起動し、
+  # `FIRESTORE_EMULATOR_HOST=localhost:8085` を付けて `dart test` を実行する。
+  firestore-emulator:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    profiles: ["firestore"]
+    command: gcloud emulators firestore start --host-port=0.0.0.0:8080
+    ports:
+      - "8085:8080"
+
 volumes:
   rss_reader_data:

@@ -41,27 +41,21 @@ final class InMemoryArticleRepository implements ArticleRepository {
   }
 
   @override
-  Future<List<StoredArticle>> find({
-    String? feedId,
-    bool unreadOnly = false,
-    int? limit,
-    int offset = 0,
-  }) async {
+  Future<List<StoredArticle>> find({int? limit}) async {
     if (limit != null && limit < 1) {
       throw ArgumentError.value(limit, 'limit', 'must be at least 1');
     }
-    RangeError.checkNotNegative(offset, 'offset');
 
-    final matched = [
-      for (final (index, a) in _articles.indexed)
-        if ((feedId == null || a.feedId == feedId) &&
-            (!unreadOnly || !a.isRead))
-          (index, a),
+    final sorted = [for (final (index, a) in _articles.indexed) (index, a)]
+      ..sort(_compareNewestFirst);
+    return [
+      for (final (_, a) in limit == null ? sorted : sorted.take(limit)) a,
     ];
-    matched.sort(_compareNewestFirst);
-    final paged = matched.skip(offset);
-    return [for (final (_, a) in limit == null ? paged : paged.take(limit)) a];
   }
+
+  @override
+  Future<int> count(String feedId) async =>
+      _articles.where((a) => a.feedId == feedId).length;
 
   @override
   Future<StoredArticle> setRead(String id, {required bool isRead}) async {

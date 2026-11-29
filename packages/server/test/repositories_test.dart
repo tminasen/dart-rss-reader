@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:server/src/repositories.dart';
+import 'package:server/src/repository/firestore_article_repository.dart';
+import 'package:server/src/repository/firestore_subscription_repository.dart';
 import 'package:server/src/repository/in_memory_article_repository.dart';
 import 'package:server/src/repository/in_memory_subscription_repository.dart';
 import 'package:server/src/repository/sqlite_article_repository.dart';
@@ -9,6 +11,7 @@ import 'package:server/src/repository/subscription.dart';
 import 'package:server/src/repository_config.dart';
 import 'package:test/test.dart';
 
+import 'repository/firestore_fixtures.dart';
 import 'repository/fixtures.dart';
 import 'repository/sqlite_fixtures.dart';
 
@@ -38,6 +41,26 @@ void main() {
       expect(File(path).existsSync(), isFalse);
     });
 
+    test('should open firestore repositories and close without error '
+        'when kind is firestore', () async {
+      // Given: firestore の設定（エミュレータ接続）
+      final config = RepositoryConfig(
+        kind: RepositoryKind.firestore,
+        databasePath: defaultDatabasePath,
+      );
+
+      // When: 組み立てて閉じる
+      final repositories = await openRepositories(config);
+      await repositories.close();
+
+      // Then: Firestore 版で、close が例外なく完了する
+      expect(
+        repositories.subscriptions,
+        isA<FirestoreSubscriptionRepository>(),
+      );
+      expect(repositories.articles, isA<FirestoreArticleRepository>());
+    }, skip: firestoreSkip);
+
     test('should create parent directory and open sqlite repositories '
         'when kind is sqlite', () async {
       // Given: まだ存在しない親ディレクトリの下の DB パス
@@ -50,7 +73,7 @@ void main() {
       // When: 組み立てる
       final repositories = await openRepositories(config, feedUrl: feedUrlA);
       final all = await repositories.subscriptions.findAll();
-      repositories.close();
+      await repositories.close();
 
       // Then: ファイルができ、SQLite 版で、既定の購読が未取得の1件だけある
       expect(File(path).existsSync(), isTrue);
@@ -77,7 +100,7 @@ void main() {
         fetchedAt: fetchedAt1,
       );
       await first.articles.addAll(s.id, [rss(1)]);
-      first.close();
+      await first.close();
 
       // When: 同じ設定でもう一度組み立てる（再起動）
       final second = await openRepositories(config, feedUrl: feedUrlA);
@@ -107,7 +130,7 @@ void main() {
         databasePath: tempDbPath(),
       );
       final first = await openRepositories(config, feedUrl: feedUrlA);
-      first.close();
+      await first.close();
 
       // When: feedUrlB でもう一度組み立てる
       final second = await openRepositories(config, feedUrl: feedUrlB);

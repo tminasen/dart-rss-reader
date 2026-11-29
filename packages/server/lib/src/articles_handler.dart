@@ -20,27 +20,10 @@ Handler listArticlesHandler(ArticleRepository repository) {
         'limit must be an integer between 1 and $_maxLimit',
       );
     }
-    final offsetParam = query['offset'];
-    final offset = offsetParam == null ? 0 : int.tryParse(offsetParam);
-    if (offset == null || offset < 0) {
-      return _errorResponse(400, 'offset must be an integer >= 0');
-    }
-    final unreadParam = query['unread'];
-    if (unreadParam != null &&
-        unreadParam != 'true' &&
-        unreadParam != 'false') {
-      return _errorResponse(400, 'unread must be true or false');
-    }
-    final articles = await repository.find(
-      feedId: query['feedId'],
-      unreadOnly: unreadParam == 'true',
-      limit: limit,
-      offset: offset,
-    );
+    final articles = await repository.find(limit: limit);
     return _jsonResponse(200, {
       'items': articles.map((stored) => stored.toJson()).toList(),
       'limit': limit,
-      'offset': offset,
     });
   };
 }
