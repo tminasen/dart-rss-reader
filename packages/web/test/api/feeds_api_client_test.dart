@@ -62,6 +62,22 @@ void main() {
       );
     });
 
+    test('should send GET /feeds when baseUrl is empty', () async {
+      // Given: リクエストを記録し、200 と空配列を返す MockClient と、空の baseUrl
+      final requests = <http.Request>[];
+      final mock = MockClient((request) async {
+        requests.add(request);
+        return http.Response('[]', 200);
+      });
+      final emptyBaseUrl = Uri.parse('');
+
+      // When: フィード一覧を取得する
+      await FeedsApiClient(mock, baseUrl: emptyBaseUrl).fetchFeeds();
+
+      // Then: 相対 URL /feeds に GET が送られる
+      expect(requests.single.url, equals(Uri.parse('/feeds')));
+    });
+
     test('should return an empty list when the JSON array is empty', () async {
       // Given: 200 で空配列を返す MockClient
       final mock = MockClient((_) async => http.Response('[]', 200));

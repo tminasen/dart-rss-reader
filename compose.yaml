@@ -17,23 +17,11 @@ services:
     volumes:
       - rss_reader_data:/data
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      test: ["CMD", "/app/bin/healthcheck"]
       interval: 10s
       timeout: 3s
       retries: 5
       start_period: 5s
-
-  web:
-    build:
-      context: .
-      dockerfile: packages/web/Dockerfile
-      args:
-        API_BASE_URL: "${API_BASE_URL:-http://localhost:8080}"
-    ports:
-      - "8081:8081"
-    depends_on:
-      server:
-        condition: service_healthy
 
   # Firestore エミュレータ（テスト用）。既定の `docker compose up` では起動しない。
   # `docker compose --profile firestore up -d firestore-emulator` で起動し、

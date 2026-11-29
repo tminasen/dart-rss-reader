@@ -254,6 +254,39 @@ void main() {
         throwsArgumentError,
       );
     });
+
+    test('should use the given directory when STATIC_DIR is set', () {
+      // Given: STATIC_DIR を指定した環境変数
+      final environment = {'STATIC_DIR': '/app/public'};
+
+      // When: 設定を作る
+      final config = ServerConfig.fromEnvironment(environment);
+
+      // Then: 指定したディレクトリが staticDir になる
+      expect(config.staticDir, equals('/app/public'));
+    });
+
+    test('should leave staticDir null when STATIC_DIR is not set', () {
+      // Given: STATIC_DIR を含まない環境変数
+      final environment = <String, String>{};
+
+      // When: 設定を作る
+      final config = ServerConfig.fromEnvironment(environment);
+
+      // Then: staticDir は null
+      expect(config.staticDir, isNull);
+    });
+
+    test('should leave staticDir null when STATIC_DIR is an empty string', () {
+      // Given: 空文字の STATIC_DIR
+      final environment = {'STATIC_DIR': ''};
+
+      // When: 設定を作る
+      final config = ServerConfig.fromEnvironment(environment);
+
+      // Then: 未指定として staticDir は null
+      expect(config.staticDir, isNull);
+    });
   });
 
   group('P1: ServerConfig invariants', () {

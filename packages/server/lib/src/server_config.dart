@@ -10,11 +10,13 @@ final class ServerConfig {
     required this.host,
     required this.port,
     required this.allowedOrigins,
+    this.staticDir,
   });
 
   /// 環境変数 `HOST`（未指定なら [defaultHost]）、
   /// `PORT`（1〜65535 の整数、未指定なら [defaultPort]）、
-  /// `ALLOWED_ORIGINS`（カンマ区切りの http/https オリジン、未指定なら [defaultAllowedOrigins]）
+  /// `ALLOWED_ORIGINS`（カンマ区切りの http/https オリジン、未指定なら [defaultAllowedOrigins]）、
+  /// `STATIC_DIR`（静的ファイルのディレクトリ、未指定なら静的配信なし）
   /// から作る。空文字は未指定として扱う。不正値があれば [ArgumentError] を投げる。
   factory ServerConfig.fromEnvironment(Map<String, String> environment) {
     final host = _nonEmpty(environment['HOST']) ?? defaultHost;
@@ -29,6 +31,7 @@ final class ServerConfig {
       allowedOrigins: originsRaw == null
           ? defaultAllowedOrigins
           : _parseAllowedOrigins(originsRaw),
+      staticDir: _nonEmpty(environment['STATIC_DIR']),
     );
   }
 
@@ -36,16 +39,24 @@ final class ServerConfig {
   final int port;
   final Set<String> allowedOrigins;
 
+  /// 静的ファイルを配信するディレクトリ。null なら静的配信を行わない。
+  final String? staticDir;
+
   @override
   bool operator ==(Object other) =>
       other is ServerConfig &&
       other.host == host &&
       other.port == port &&
-      _setEquals(other.allowedOrigins, allowedOrigins);
+      _setEquals(other.allowedOrigins, allowedOrigins) &&
+      other.staticDir == staticDir;
 
   @override
-  int get hashCode =>
-      Object.hash(host, port, Object.hashAllUnordered(allowedOrigins));
+  int get hashCode => Object.hash(
+    host,
+    port,
+    Object.hashAllUnordered(allowedOrigins),
+    staticDir,
+  );
 }
 
 Set<String> _parseAllowedOrigins(String raw) {
