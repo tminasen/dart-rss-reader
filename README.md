@@ -123,7 +123,7 @@ FEED_URLS=https://example.com/feed.xml,https://example.org/rss.xml CRAWL_INTERVA
 
 - `FEED_URLS` を変えても、以前の URL の購読は DB に残りますが、巡回するのは現在の `FEED_URLS` に含まれる URL だけです。
 - `REPOSITORY=firestore` のときは `DATABASE_PATH` を使いません。接続先は Firestore ライブラリが環境変数から決めます（プロジェクト ID は `GOOGLE_CLOUD_PROJECT`、エミュレータへは `FIRESTORE_EMULATOR_HOST`）。エミュレータに接続する場合も、実際に読み書きするときには `GOOGLE_CLOUD_PROJECT` が必要です。
-- Firestore の本番利用では、記事の並べ替え（`baseDate` 降順、`seq` 昇順）に複合インデックスが必要です（データベースとインデックスの作成はこのリポジトリの範囲外）。
+- Firestore の本番利用では、記事の並べ替え（`baseDate` 降順、`seq` 昇順）に複合インデックスが必要です。`(default)` データベースの作成、`articles.articleJson` の単一フィールドインデックス除外、および複合インデックスの作成は `infra/firestore.tf` で管理しています（構築手順は「[Google Cloud への構築・初回デプロイ（Terraform）](#google-cloud-への構築初回デプロイterraform)」を参照してください）。
 
 ## 静的解析・フォーマット・テスト
 
@@ -153,3 +153,141 @@ FIRESTORE_EMULATOR_HOST=localhost:8085 dart test
 # 後片付け（リポジトリのルートで実行する）
 docker compose --profile firestore down
 ```
+
+## Google Cloud への構築・初回デプロイ（Terraform）
+
+個人利用を想定し、全リソースを `us-central1` に統一して無料枠内に収まるよう `infra/` 配下で Terraform 定義を管理しています。
+
+### 管理対象ファイル（`infra/`）
+
+| ファイル | 内容 |
+| --- | --- |
+| `versions.tf` | Terraform（`>= 1.5.0`）・Google Provider（`>= 6.31.0`）・`backend "gcs" {}` |
+| `variables.tf` | 入力変数・バリデーション（`region` は `us-central1` 固定） |
+| `terraform.tfvars.example` | 変数ファイルのテンプレート |
+| `apis.tf` | 必要な Google Cloud API の有効化（`disable_on_destroy = false`） |
+| `firestore.tf` | Firestore `(default)`（Native・削除保護有効・PITR 無効）、`articles.articleJson` インデックス除外、複合インデックス |
+| `iam.tf` | サービスアカウント（`rss-web` / `rss-crawl` / `rss-scheduler`）と最小権限ロール（SA 鍵・`Editor`/`Owner` なし） |
+| `artifact_registry.tf` | Artifact Registry `rss`（Docker、`us-central1`、直近 3 世代保持＋ドライラン制御） |
+| `cloud_run.tf` | Cloud Run サービス `rss-web`（直接 IAP・最小 0 / 最大 2・`/healthz`）・ジョブ `rss-crawl`（`/app/bin/crawl`）・IAP / Scheduler の `roles/run.invoker` |
+| `scheduler.tf` | Cloud Scheduler（30 分ごと `*/30 * * * *`、OAuth で `rss-crawl` 実行） |
+| `monitoring.tf` | メール通知チャネル、`rss-crawl` 失敗アラート、$1 相当の予算アラート（既定 `JPY` 150 / 通貨・金額可変、支出上限 spend cap なし） |
+| `outputs.tf` | `rss_web_uri`・`rss_crawl_job_name`・`artifact_registry_repository_url`・`service_account_emails` |
+
+### 1. 前提手順（プロジェクト・課金・state 用 GCS バケット）
+
+必要なツール: Terraform `>= 1.5.0`、`gcloud` CLI、Docker（コンテナイメージをビルドする場合）。
+
+1. **Google Cloud プロジェクトの作成・課金有効化**
+   - 組織なしの個人用 Google Cloud プロジェクトを作成します。
+   - 請求先アカウント（Cloud Billing）を有効化し、対象プロジェクトにリンクします。
+   - 実行アカウントにはプロジェクトの `Owner` 相当権限に加え、請求先アカウントの `roles/billing.costsManager`（または `roles/billing.admin`）が必要です（`google_billing_budget` 作成に必要）。
+2. **Terraform state 用 GCS バケットの作成（`us-central1`）**
+   ```sh
+   gcloud storage buckets create gs://<TF_STATE_BUCKET> \
+     --project=<PROJECT_ID> \
+     --location=us-central1 \
+     --uniform-bucket-level-access
+   gcloud storage buckets update gs://<TF_STATE_BUCKET> --versioning
+   ```
+3. **ADC（Application Default Credentials）認証**
+   ```sh
+   gcloud auth application-default login
+   gcloud auth application-default set-quota-project <PROJECT_ID>
+   ```
+4. **コンテナイメージについての前提**
+   - `rss-crawl` は `command = ["/app/bin/crawl"]` で起動し、`rss-web` は `/healthz` の応答とフロントエンド配信を行います。`/app/bin/crawl` 同梱および web 統合は統合用 Dockerfile 変更（MTH-127）完了後に動作する前提です。
+   - 未統合の状態で `rss-crawl` を実行するとバイナリ不在で失敗するため、初回デプロイでは統合済みイメージをビルド・push してから全体を適用してください（`variables.tf` の `container_image` 既定値は初回用プレースホルダですが、`rss-web` の `/healthz` 起動プローブ通過のため自前イメージの指定を推奨します）。
+
+### 2. Google Cloud Console 手順（OAuth 同意画面・IAP 初回設定）
+
+1. **OAuth 同意画面の設定（External）**
+   - Google Cloud Console で「API とサービス」→「OAuth 同意画面」（または Google Auth Platform）を開きます。
+   - User Type は **External**（組織なしプロジェクト）を選択し、アプリ名・ユーザーサポートメール・デベロッパー連絡先メールアドレスを設定します。
+   - 公開ステータスは **「本番環境（In Production）」** へ公開します（「テスト」モードのままだとリフレッシュトークンが 7 日間で失効し、定期的な再認証が必要になります。IAP の基本スコープ `openid`・`email`・`profile` のみであれば Google 審査なしで公開可能ですが、実際の画面上の挙動は Console 実機で確認してください）。
+2. **カスタム OAuth クライアント作成（必要な場合）**
+   - 「認証情報」から Web アプリケーション用の OAuth クライアント ID を作成し、IAP 設定でカスタム OAuth クライアントとして指定できるようにします。
+3. **IAP 初回有効化と適用順序**
+   - API 有効化後、Console で IAP を初回有効化する前は IAP サービスエージェント（`service-<PROJECT_NUMBER>@gcp-sa-iap.iam.gserviceaccount.com`）が未作成となり、`roles/run.invoker` 付与が失敗する場合があります。
+   - 下の「3. Terraform 実行・初回デプロイ手順」のとおり、基盤作成 → サービスエージェント作成／Console で IAP 確認 → 全体 `terraform apply` の順で進めてください。
+
+### 3. Terraform 実行・初回デプロイ手順
+
+1. **変数ファイルの作成**
+   ```sh
+   cd infra
+   cp terraform.tfvars.example terraform.tfvars
+   ```
+   `infra/terraform.tfvars` を編集し、`project_id`、`billing_account_id`、`iap_allowed_member`（例: `user:you@example.com`）、`alert_email`、`feed_urls` などを設定します（`*.tfvars` は `.gitignore` で除外されています）。
+   - **予算アラートの通貨・金額**: Cloud Billing Budgets API は請求先アカウントの通貨との一致を要求するため、請求先アカウントの通貨に合わせて `budget_currency_code` と `budget_amount` を設定します。既定値は `budget_currency_code = "JPY"`、`budget_amount = 150`（$1 相当）です。USD 建てアカウントの場合は `budget_currency_code = "USD"`、`budget_amount = 1` に変更してください。
+
+2. **初期化・フォーマット・構文チェック**
+   ```sh
+   terraform init \
+     -backend-config="bucket=<TF_STATE_BUCKET>" \
+     -backend-config="prefix=dart-rss-reader"
+   terraform fmt -check
+   terraform validate
+   ```
+
+3. **基盤リソースの先行適用（API・Artifact Registry・Firestore・SA）**
+   ```sh
+   terraform apply \
+     -target=google_project_service.required \
+     -target=google_artifact_registry_repository.rss \
+     -target=google_firestore_database.default \
+     -target=google_service_account.rss_web \
+     -target=google_service_account.rss_crawl \
+     -target=google_service_account.rss_scheduler
+   ```
+
+4. **コンテナイメージのビルドと push**
+   リポジトリルートに戻り、Artifact Registry へイメージを push します（統合済み Dockerfile を使用）。Cloud Run は `linux/amd64` アーキテクチャで動作するため、ARM64 環境（Apple Silicon 等）からビルドする場合に備えて `--platform linux/amd64` を指定します。
+   ```sh
+   gcloud auth configure-docker us-central1-docker.pkg.dev
+   docker build --platform linux/amd64 -f packages/server/Dockerfile -t us-central1-docker.pkg.dev/<PROJECT_ID>/rss/app:initial .
+   docker push us-central1-docker.pkg.dev/<PROJECT_ID>/rss/app:initial
+   ```
+   push したイメージ URI を `infra/terraform.tfvars` の `container_image`（コメントアウトを外して設定）に記載します。
+
+5. **IAP サービスエージェントの生成・IAP 初回確認**
+   ```sh
+   gcloud beta services identity create --service=iap.googleapis.com --project=<PROJECT_ID>
+   ```
+   あわせて Console 上で OAuth 同意画面が「本番環境」になっていること、IAP 設定（カスタム OAuth クライアント使用時）を確認します。
+
+6. **全体のリソースを適用**
+   ```sh
+   cd infra
+   terraform plan
+   terraform apply
+   terraform output
+   ```
+   `rss-web` および `rss-crawl` には `lifecycle { ignore_changes }` を設定しているため、以後のデプロイ（GitHub Actions 等）でコンテナイメージが更新されても `terraform plan` の差分にはなりません。
+
+7. **初回動作確認**
+   - `terraform output -raw rss_web_uri` の URL へブラウザでアクセスし、IAP 認証画面経由で許可アカウントのみ閲覧でき、`/healthz` が HTTP 200 `ok` を返すことを確認します。
+   - Cloud Run ジョブ `rss-crawl` を手動実行し、Firestore に記事が保存されること、また Cloud Scheduler から定期実行できることを確認します。
+   - Cloud Monitoring 通知チャネルおよび予算アラート用のメール受信を確認します。
+
+### 4. Artifact Registry クリーンアップポリシーのドライラン確認
+
+初回構築時は安全のため `artifact_registry_cleanup_dry_run = true`（既定値）で適用されます。`DELETE`（`tag_state = "ANY"`, `older_than = "0s"`）と `KEEP`（直近 3 世代）の組み合わせにより、ドライラン解除後は直近 3 世代のみ保持されます。
+
+1. イメージを何度か push した後、Google Cloud Console の Artifact Registry（または Cloud Logging のドライランログ）で削除対象となるイメージ・保持される直近 3 世代に問題がないか確認します。
+2. 問題なければ `infra/terraform.tfvars` の `artifact_registry_cleanup_dry_run = false` に変更し、再適用します。
+   ```sh
+   terraform plan
+   terraform apply
+   ```
+
+### 5. Terraform 設計上の仕様確認事項（調査結果）
+
+| 項目 | 調査結果・実装への反映 |
+| --- | --- |
+| Cloud Run への直接 IAP 設定 | `hashicorp/google >= 6.31.0` で `google_cloud_run_v2_service` に `launch_stage = "BETA"`・`iap_enabled = true` を設定し、`google_iap_web_cloud_run_service_iam_member` で `roles/iap.httpsResourceAccessor` を付与可能。さらに IAP サービスエージェント（`service-<PROJECT_NUMBER>@gcp-sa-iap.iam.gserviceaccount.com`）へ `google_cloud_run_v2_service_iam_member` で `roles/run.invoker` を付与しないと認証後に 403 Forbidden になるため `infra/cloud_run.tf` で設定済み。 |
+| `roles/run.invoker` でのジョブ実行 | `google_cloud_run_v2_job_iam_member` で `rss-crawl` に `roles/run.invoker` を付与し、Cloud Scheduler の `http_target`（POST `https://<region>-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/<project_id>/jobs/<job_name>:run` + `oauth_token`）から起動可能。 |
+| ジョブでの `/app/bin/crawl` 指定 | `google_cloud_run_v2_job` の `template.template.containers.command = ["/app/bin/crawl"]` で ENTRYPOINT を上書き可能（実機実行は統合 Dockerfile 対応後）。 |
+| ジョブタイムアウト既定値 | Cloud Run ジョブの既定値は 10 分（600 秒）。本構成では `timeout = "300s"`（5 分）を明示指定。 |
+| OAuth 同意画面の「本番環境」化 | 組織なしプロジェクトの External 同意画面でも「本番環境（In Production）」へ公開可能。基本スコープ（`openid`, `email`, `profile`）のみなら Google 審査不要で「テスト」モードの 7 日間リフレッシュトークン失効を回避できる（最終的な画面挙動は Cloud Console 実機で確認する）。 |
+| Firestore の `us-central1` 作成 | `google_firestore_database` で `location_id = "us-central1"`, `type = "FIRESTORE_NATIVE"` として単一リージョンに作成可能。 |

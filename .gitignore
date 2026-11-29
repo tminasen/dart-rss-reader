@@ -1,3 +1,24 @@
 # https://dart.dev/guides/libraries/private-files
 .dart_tool/
 packages/server/data/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Google Cloud / Terraform 認証情報
+infra/*.json
+*credentials*.json
+*service-account*.json
