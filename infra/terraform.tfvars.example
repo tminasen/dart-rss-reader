@@ -1,0 +1,21 @@
+# このファイルを terraform.tfvars にコピーして実際の値を設定してください。
+# terraform.tfvars は .gitignore により git 管理対象外です。
+
+project_id         = "your-gcp-project-id"
+region             = "us-central1"
+billing_account_id = "012345-6789AB-CDEF01"
+iap_allowed_member = "user:you@example.com"
+alert_email        = "you@example.com"
+feed_urls          = "https://example.com/feed.xml"
+
+# 初回にアプリイメージを Artifact Registry へ push 済みの場合はコメントアウトを外して URI を指定してください。
+# 未指定時は既定のプレースホルダイメージが使われます。
+# container_image = "us-central1-docker.pkg.dev/your-gcp-project-id/rss/app:initial"
+
+# 初回は true（ドライラン）で削除予定アーティファクトを確認した後に false へ変更してください。
+artifact_registry_cleanup_dry_run = true
+
+# 予算アラートの通貨コードと金額は請求先アカウントの通貨に合わせて設定してください。
+# USD 建てアカウントの例: budget_currency_code = "USD", budget_amount = 1
+budget_currency_code = "JPY"
+budget_amount        = 150
