@@ -9,6 +9,9 @@ locals {
     "billingbudgets.googleapis.com",
     "iam.googleapis.com",
     "cloudresourcemanager.googleapis.com",
+    # GitHub Actions からの Workload Identity Federation（トークン交換と SA の権限借用）
+    "sts.googleapis.com",
+    "iamcredentials.googleapis.com",
   ])
 }
 

@@ -19,5 +19,16 @@ output "service_account_emails" {
     rss_web       = google_service_account.rss_web.email
     rss_crawl     = google_service_account.rss_crawl.email
     rss_scheduler = google_service_account.rss_scheduler.email
+    rss_deployer  = google_service_account.rss_deployer.email
   }
+}
+
+output "github_actions_workload_identity_provider" {
+  description = "GitHub Actions のリポジトリ変数 GCP_WORKLOAD_IDENTITY_PROVIDER に設定する値（Workload Identity プロバイダのリソース名）"
+  value       = google_iam_workload_identity_pool_provider.github.name
+}
+
+output "github_actions_deploy_service_account" {
+  description = "GitHub Actions のリポジトリ変数 GCP_DEPLOY_SERVICE_ACCOUNT に設定する値（rss-deployer のメールアドレス）"
+  value       = google_service_account.rss_deployer.email
 }

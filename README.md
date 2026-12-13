@@ -173,7 +173,8 @@ docker compose --profile firestore down
 | `cloud_run.tf` | Cloud Run サービス `rss-web`（直接 IAP・最小 0 / 最大 2・`/healthz`）・ジョブ `rss-crawl`（`/app/bin/crawl`）・IAP / Scheduler の `roles/run.invoker` |
 | `scheduler.tf` | Cloud Scheduler（30 分ごと `*/30 * * * *`、OAuth で `rss-crawl` 実行） |
 | `monitoring.tf` | メール通知チャネル、`rss-crawl` 失敗アラート、$1 相当の予算アラート（既定 `JPY` 150 / 通貨・金額可変、支出上限 spend cap なし） |
-| `outputs.tf` | `rss_web_uri`・`rss_crawl_job_name`・`artifact_registry_repository_url`・`service_account_emails` |
+| `deploy.tf` | GitHub Actions 用の Workload Identity プール・プロバイダ（このリポジトリの `main` のみ許可）とデプロイ用サービスアカウント `rss-deployer`・最小権限ロール |
+| `outputs.tf` | `rss_web_uri`・`rss_crawl_job_name`・`artifact_registry_repository_url`・`service_account_emails`・`github_actions_workload_identity_provider`・`github_actions_deploy_service_account` |
 
 ### 1. 前提手順（プロジェクト・課金・state 用 GCS バケット）
 
@@ -264,14 +265,71 @@ docker compose --profile firestore down
    terraform apply
    terraform output
    ```
-   `rss-web` および `rss-crawl` には `lifecycle { ignore_changes }` を設定しているため、以後のデプロイ（GitHub Actions 等）でコンテナイメージが更新されても `terraform plan` の差分にはなりません。
+   `rss-web` および `rss-crawl` には `lifecycle { ignore_changes }`（コンテナイメージと、`gcloud` が書き換える `client`・`client_version`）を設定しているため、以後のデプロイ（GitHub Actions 等）でコンテナイメージが更新されても `terraform plan` の差分にはなりません。
 
 7. **初回動作確認**
    - `terraform output -raw rss_web_uri` の URL へブラウザでアクセスし、IAP 認証画面経由で許可アカウントのみ閲覧でき、`/healthz` が HTTP 200 `ok` を返すことを確認します。
    - Cloud Run ジョブ `rss-crawl` を手動実行し、Firestore に記事が保存されること、また Cloud Scheduler から定期実行できることを確認します。
    - Cloud Monitoring 通知チャネルおよび予算アラート用のメール受信を確認します。
 
-### 4. Artifact Registry クリーンアップポリシーのドライラン確認
+### 4. GitHub Actions からの自動デプロイ
+
+`main` に push すると、`.github/workflows/deploy.yml` が次の順で実行されます。
+
+1. テスト（`dart analyze`・`dart format` の検証・`bash tool/test_all.sh`）
+2. イメージのビルドと Artifact Registry への push（`us-central1-docker.pkg.dev/<PROJECT_ID>/rss/app:<コミット SHA>`）
+3. Cloud Run サービス `rss-web` とジョブ `rss-crawl` のイメージ更新（`gcloud run services update` / `gcloud run jobs update`）
+
+#### 認証の仕組み
+
+- サービスアカウント鍵は作りません。GitHub Actions の OIDC トークンを Workload Identity Federation で短期の認証情報に交換し、デプロイ専用のサービスアカウント `rss-deployer` の権限を借りて実行します（`infra/deploy.tf`）。
+- Workload Identity プロバイダは `assertion.repository == "tminasen/dart-rss-reader" && assertion.ref == "refs/heads/main"` のトークンだけを受け付けます。`main` 以外のブランチや別リポジトリのワークフローは、トークン交換の時点で拒否されます（対象リポジトリは変数 `github_repository` で変更できます）。
+- `rss-deployer` に付与するロールは次のとおりです。`*.setIamPolicy` を含むロールや `Editor`・`Owner` は付与しません。
+
+| ロール | 付与先 | 用途 |
+| --- | --- | --- |
+| `roles/artifactregistry.writer` | Artifact Registry `rss` | イメージの push |
+| `roles/run.developer` | Cloud Run サービス `rss-web`・ジョブ `rss-crawl` | イメージの更新 |
+| `roles/iam.serviceAccountUser` | サービスアカウント `rss-web`・`rss-crawl` | 各実行用サービスアカウントでリビジョン・ジョブを動かす |
+| `roles/iam.workloadIdentityUser` | `rss-deployer`（このリポジトリの Workload Identity から） | GitHub Actions からの権限借用 |
+
+#### 初回の設定
+
+1. `infra/` で `terraform plan` を実行して追加分（Workload Identity プール・プロバイダ、`rss-deployer` とそのロール、`sts.googleapis.com`・`iamcredentials.googleapis.com` の有効化）を確認し、`terraform apply` します。
+2. `terraform output` の値を、GitHub リポジトリの「Settings → Secrets and variables → Actions → Variables」にリポジトリ変数として登録します（秘密情報ではないため Secrets ではなく Variables を使います）。
+
+| リポジトリ変数 | 設定する値 |
+| --- | --- |
+| `GCP_PROJECT_ID` | Google Cloud のプロジェクト ID |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | `terraform output -raw github_actions_workload_identity_provider` |
+| `GCP_DEPLOY_SERVICE_ACCOUNT` | `terraform output -raw github_actions_deploy_service_account` |
+
+- Workload Identity のプールや IAM の変更は反映まで数分かかることがあります。apply 直後のデプロイが認証エラーになった場合は、少し待ってから失敗したジョブを再実行してください。
+- Workload Identity プールは削除後 30 日間、同じ ID（`github-actions`）で作り直せません。
+
+#### デプロイの確認
+
+- GitHub の「Actions」タブで `Deploy` ワークフローが成功していることを確認します（変数が未設定の場合は最初のステップでエラーになります）。
+- `gcloud run services describe rss-web --region us-central1 --format='value(spec.template.spec.containers[0].image)'` と `gcloud run jobs describe rss-crawl --region us-central1 --format='value(spec.template.spec.template.spec.containers[0].image)'` が、push したコミットの SHA をタグに持つイメージを指していることを確認します。
+- `rss-web` の URL を開いて記事一覧が表示されることを確認します。ジョブも確かめる場合は `gcloud run jobs execute rss-crawl --region us-central1 --wait` を実行します。
+- `rss-deployer` にユーザー管理の鍵がないこと（`gcloud iam service-accounts keys list --iam-account=rss-deployer@<PROJECT_ID>.iam.gserviceaccount.com --managed-by=user` が 0 件）と、`infra/` で `terraform plan` を実行して差分が出ないことを確認します。
+
+#### 手元からデプロイする場合
+
+GitHub Actions を使わずに手元からデプロイする場合は、自分のアカウント（`gcloud auth login`）で次を実行します。Cloud Run は `linux/amd64` で動くため、Apple Silicon 等でも `--platform linux/amd64` を付けてビルドします。
+
+```sh
+PROJECT_ID=<PROJECT_ID>
+IMAGE=us-central1-docker.pkg.dev/${PROJECT_ID}/rss/app:$(git rev-parse --short HEAD)
+
+gcloud auth configure-docker us-central1-docker.pkg.dev
+docker build --platform linux/amd64 -f packages/server/Dockerfile -t "$IMAGE" .
+docker push "$IMAGE"
+gcloud run services update rss-web --project "$PROJECT_ID" --region us-central1 --image "$IMAGE"
+gcloud run jobs update rss-crawl --project "$PROJECT_ID" --region us-central1 --image "$IMAGE"
+```
+
+### 5. Artifact Registry クリーンアップポリシーのドライラン確認
 
 初回構築時は安全のため `artifact_registry_cleanup_dry_run = true`（既定値）で適用されます。`DELETE`（`tag_state = "ANY"`, `older_than = "0s"`）と `KEEP`（直近 3 世代）の組み合わせにより、ドライラン解除後は直近 3 世代のみ保持されます。
 
@@ -282,7 +340,7 @@ docker compose --profile firestore down
    terraform apply
    ```
 
-### 5. Terraform 設計上の仕様確認事項（調査結果）
+### 6. Terraform 設計上の仕様確認事項（調査結果）
 
 | 項目 | 調査結果・実装への反映 |
 | --- | --- |
