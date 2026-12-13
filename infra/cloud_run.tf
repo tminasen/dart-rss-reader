@@ -49,8 +49,11 @@ resource "google_cloud_run_v2_service" "rss_web" {
     }
   }
 
+  # イメージは GitHub Actions（gcloud）が更新する。gcloud は client / client_version も書き換えるため差分から除外する。
   lifecycle {
     ignore_changes = [
+      client,
+      client_version,
       template[0].containers[0].image,
     ]
   }
@@ -115,8 +118,11 @@ resource "google_cloud_run_v2_job" "rss_crawl" {
     }
   }
 
+  # イメージは GitHub Actions（gcloud）が更新する。gcloud は client / client_version も書き換えるため差分から除外する。
   lifecycle {
     ignore_changes = [
+      client,
+      client_version,
       template[0].template[0].containers[0].image,
     ]
   }
