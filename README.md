@@ -163,7 +163,9 @@ docker compose --profile firestore down
 
 | ファイル | 内容 |
 | --- | --- |
-| `versions.tf` | Terraform（`>= 1.5.0`）・Google Provider（`>= 6.31.0`）・`backend "gcs" {}` |
+| `versions.tf` | Terraform（`= 1.17.3`）・Google Provider（`= 8.12.0`）を完全固定・`backend "gcs" {}` |
+| `.terraform.lock.hcl` | Google Provider 8.12.0 のチェックサム（`darwin_arm64`・`linux_amd64` の `h1:` と全プラットフォームの `zh:`）。コミット対象 |
+| `.terraform-version` | tfenv などのバージョン管理ツール向けの Terraform バージョン（`1.17.3`） |
 | `variables.tf` | 入力変数・バリデーション（`region` は `us-central1` 固定） |
 | `terraform.tfvars.example` | 変数ファイルのテンプレート |
 | `apis.tf` | 必要な Google Cloud API の有効化（`disable_on_destroy = false`） |
@@ -177,7 +179,7 @@ docker compose --profile firestore down
 
 ### 1. 前提手順（プロジェクト・課金・state 用 GCS バケット）
 
-必要なツール: Terraform `>= 1.5.0`、`gcloud` CLI、Docker（コンテナイメージをビルドする場合）。
+必要なツール: Terraform `1.17.3`（`versions.tf` で完全固定。HashiCorp の CI 侵害 HCSEC-2026-64 を受け、2026-12-05 より前のリリースに固定しています）、`gcloud` CLI、Docker（コンテナイメージをビルドする場合）。
 
 1. **Google Cloud プロジェクトの作成・課金有効化**
    - 組織なしの個人用 Google Cloud プロジェクトを作成します。
@@ -230,6 +232,7 @@ docker compose --profile firestore down
    terraform fmt -check
    terraform validate
    ```
+   `terraform init` はコミット済みの `.terraform.lock.hcl` に記録されたバージョンとチェックサムでプロバイダを取得します。`-upgrade` は付けず、実行後に `git status` で `.terraform.lock.hcl` に差分が出ていないことを確認してください。
 
 3. **基盤リソースの先行適用（API・Artifact Registry・Firestore・SA）**
    ```sh
