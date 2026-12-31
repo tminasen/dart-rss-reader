@@ -1,0 +1,91 @@
+name: Deploy
+
+# main への push で、テスト → イメージのビルドと push → Cloud Run（rss-web・rss-crawl）の更新を行う。
+# 認証は Workload Identity Federation（サービスアカウント鍵は使わない）。
+# GCP 側は main ブランチのトークンしか受け付けないため、他のブランチからはデプロイできない（infra/deploy.tf）。
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# デプロイを並行させず、後から push されたものを順に反映する。
+concurrency:
+  group: deploy-cloud-run
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Dart
+        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: stable
+
+      - run: dart pub get
+      - run: dart analyze --fatal-infos
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: bash tool/test_all.sh
+
+  deploy:
+    needs: test
+    if: github.repository == 'tminasen/dart-rss-reader'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      REGION: us-central1
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      IMAGE: us-central1-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/rss/app:${{ github.sha }}
+    steps:
+      - name: Check repository variables
+        env:
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+        run: |
+          missing=0
+          for name in GCP_PROJECT_ID GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT; do
+            if [ -z "${!name}" ]; then
+              echo "::error::リポジトリ変数 ${name} が設定されていません（README の「GitHub Actions からの自動デプロイ」を参照）"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+
+      - name: Build image
+        run: docker build --platform linux/amd64 -f packages/server/Dockerfile -t "$IMAGE" .
+
+      - name: Push image
+        run: docker push "$IMAGE"
+
+      - name: Update Cloud Run service rss-web
+        run: gcloud run services update rss-web --region "$REGION" --image "$IMAGE" --quiet
+
+      - name: Update Cloud Run job rss-crawl
+        run: gcloud run jobs update rss-crawl --region "$REGION" --image "$IMAGE" --quiet

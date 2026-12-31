@@ -12,6 +12,9 @@ feed_urls          = "https://example.com/feed.xml"
 # 未指定時は既定のプレースホルダイメージが使われます。
 # container_image = "us-central1-docker.pkg.dev/your-gcp-project-id/rss/app:initial"
 
+# GitHub Actions からのデプロイを許可するリポジトリ（既定値のままでよい。フォークで使う場合は変更する）。
+# github_repository = "tminasen/dart-rss-reader"
+
 # 初回は true（ドライラン）で削除予定アーティファクトを確認した後に false へ変更してください。
 artifact_registry_cleanup_dry_run = true
 

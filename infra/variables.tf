@@ -97,3 +97,14 @@ variable "budget_amount" {
     error_message = "budget_amount は 1 以上の整数を指定してください。"
   }
 }
+
+variable "github_repository" {
+  description = "Cloud Run へのデプロイを許可する GitHub リポジトリ（owner/name 形式）。このリポジトリの main ブランチのワークフローだけがデプロイできる"
+  type        = string
+  default     = "tminasen/dart-rss-reader"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", var.github_repository))
+    error_message = "github_repository は owner/name 形式で指定してください。"
+  }
+}
