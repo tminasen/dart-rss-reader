@@ -1,10 +1,13 @@
 terraform {
-  required_version = ">= 1.5.0"
+  # HashiCorp の CI 侵害（HCSEC-2026-64、2026-12-05 検知）を受け、2026-12-05 より前に
+  # リリースされたバージョンに完全固定する。上げるときは .terraform.lock.hcl と
+  # .terraform-version も同じ PR で更新し、差分をレビューしてから入れる。
+  required_version = "= 1.17.3"
 
   required_providers {
     google = {
       source  = "hashicorp/google"
-      version = ">= 6.31.0"
+      version = "= 8.12.0"
     }
   }
 
